@@ -14,8 +14,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef MATHKATA_CONSTANTS_H
-#define MATHKATA_CONSTANTS_H
+#ifndef MATHKATA_CONSTANTS_H_
+#define MATHKATA_CONSTANTS_H_
 
 #include "mathkata/matrix.h"
 #include "mathkata/quaternion.h"
@@ -161,7 +161,7 @@ inline constexpr Quaternion<float> kQuatIdentityf(1.0f, 0.0f, 0.0f, 0.0f);
 /// Quaternion identity
 inline constexpr Quaternion<double> kQuatIdentityd(1.0, 0.0, 0.0, 0.0);
 
-// An AffineTransform versoin of the mat4 identity matrix.
+// An AffineTransform version of the mat4 identity matrix.
 inline constexpr AffineTransform kAffineIdentity(1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                                  1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                                  1.0f, 0.0f);
@@ -169,4 +169,4 @@ inline constexpr AffineTransform kAffineIdentity(1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 
 }  // namespace mathkata
 
-#endif  // MATHKATA_CONSTANTS_H
+#endif  // MATHKATA_CONSTANTS_H_

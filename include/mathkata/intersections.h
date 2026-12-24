@@ -123,12 +123,15 @@ inline bool rayIntersectsSphere(const Ray<T, N>& ray,
 /// the box, which is 0 for a ray that starts inside.
 ///
 /// @param ray The ray to test.
-/// @param aabb The AABB to test against.
+/// @param aabb The AABB to test against. An empty one is never hit.
 /// @param t_out Optional pointer to receive the intersection parameter.
 /// @return true if the ray intersects the AABB.
 template <class T, int N>
 inline bool rayIntersectsAABB(const Ray<T, N>& ray, const AABB<T, N>& aabb,
                               T* t_out = nullptr) {
+  if (aabb.isEmpty()) {
+    return false;
+  }
   T t_min = static_cast<T>(0);
   T t_max = std::numeric_limits<T>::max();
 
@@ -230,11 +233,14 @@ constexpr bool sphereIntersectsSphere(const Sphere<T, N>& a,
 /// whether the distance from that point to the center is within the radius.
 ///
 /// @param sphere The sphere to test.
-/// @param aabb The AABB to test against.
+/// @param aabb The AABB to test against. An empty one overlaps nothing.
 /// @return true if the sphere and AABB overlap.
 template <class T, int N>
 constexpr bool sphereIntersectsAABB(const Sphere<T, N>& sphere,
                                     const AABB<T, N>& aabb) {
+  if (aabb.isEmpty()) {
+    return false;
+  }
   // Find the closest point on the AABB to the sphere center.
   auto closest = Vector<T, N>::uninitialized();
   for (int i = 0; i < N; ++i) {

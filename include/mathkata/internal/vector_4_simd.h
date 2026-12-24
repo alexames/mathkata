@@ -43,6 +43,8 @@ class Vector<float, 4> {
  public:
   typedef float Scalar;
   static constexpr int kDims = 4;
+  /// @brief Same as kDims, for consistency with the other vectors.
+  static constexpr int Dims = 4;
 
  private:
   /// Selects the constructor that leaves the elements unassigned. Private,
@@ -403,18 +405,18 @@ class Vector<float, 4> {
     return angleHelper(v1, v2);
   }
 
-  static inline Vector<float, 4> project(const Vector<float, 4>& v,
-                                         const Vector<float, 4>& onto) {
+  static constexpr Vector<float, 4> project(const Vector<float, 4>& v,
+                                            const Vector<float, 4>& onto) {
     return projectHelper(v, onto);
   }
 
-  static inline Vector<float, 4> reject(const Vector<float, 4>& v,
-                                        const Vector<float, 4>& from) {
+  static constexpr Vector<float, 4> reject(const Vector<float, 4>& v,
+                                           const Vector<float, 4>& from) {
     return rejectHelper(v, from);
   }
 
-  static inline Vector<float, 4> reflect(const Vector<float, 4>& incident,
-                                         const Vector<float, 4>& normal) {
+  static constexpr Vector<float, 4> reflect(const Vector<float, 4>& incident,
+                                            const Vector<float, 4>& normal) {
     return reflectHelper(incident, normal);
   }
 

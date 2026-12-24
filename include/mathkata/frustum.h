@@ -128,33 +128,33 @@ struct Frustum {
 
     // Left:   row3 + row0
     frustum.planes[kLeft] =
-        NormalizePlane(vp(3, 0) + vp(0, 0), vp(3, 1) + vp(0, 1),
+        normalizePlane(vp(3, 0) + vp(0, 0), vp(3, 1) + vp(0, 1),
                        vp(3, 2) + vp(0, 2), vp(3, 3) + vp(0, 3));
 
     // Right:  row3 - row0
     frustum.planes[kRight] =
-        NormalizePlane(vp(3, 0) - vp(0, 0), vp(3, 1) - vp(0, 1),
+        normalizePlane(vp(3, 0) - vp(0, 0), vp(3, 1) - vp(0, 1),
                        vp(3, 2) - vp(0, 2), vp(3, 3) - vp(0, 3));
 
     // Bottom: row3 + row1
     frustum.planes[kBottom] =
-        NormalizePlane(vp(3, 0) + vp(1, 0), vp(3, 1) + vp(1, 1),
+        normalizePlane(vp(3, 0) + vp(1, 0), vp(3, 1) + vp(1, 1),
                        vp(3, 2) + vp(1, 2), vp(3, 3) + vp(1, 3));
 
     // Top:    row3 - row1
     frustum.planes[kTop] =
-        NormalizePlane(vp(3, 0) - vp(1, 0), vp(3, 1) - vp(1, 1),
+        normalizePlane(vp(3, 0) - vp(1, 0), vp(3, 1) - vp(1, 1),
                        vp(3, 2) - vp(1, 2), vp(3, 3) - vp(1, 3));
 
     // Near:   row3 + row2 when z starts at -w, or just row2 when it starts at 0
     const T w = depth_range == DepthRange::kOpenGL ? T(1) : T(0);
     frustum.planes[kNear] =
-        NormalizePlane(w * vp(3, 0) + vp(2, 0), w * vp(3, 1) + vp(2, 1),
+        normalizePlane(w * vp(3, 0) + vp(2, 0), w * vp(3, 1) + vp(2, 1),
                        w * vp(3, 2) + vp(2, 2), w * vp(3, 3) + vp(2, 3));
 
     // Far:    row3 - row2
     frustum.planes[kFar] =
-        NormalizePlane(vp(3, 0) - vp(2, 0), vp(3, 1) - vp(2, 1),
+        normalizePlane(vp(3, 0) - vp(2, 0), vp(3, 1) - vp(2, 1),
                        vp(3, 2) - vp(2, 2), vp(3, 3) - vp(2, 3));
 
     return frustum;
@@ -186,6 +186,7 @@ struct Frustum {
   /// @param aabb The axis-aligned bounding box to test.
   /// @return true if the AABB intersects or is inside the frustum.
   constexpr bool intersectsAABB(const AABB<T, 3>& aabb) const {
+    if (aabb.isEmpty()) return false;
     for (int i = 0; i < kPlaneCount; ++i) {
       // Find the positive vertex: for each axis, pick the component of min
       // or max that is most in the direction of the plane normal.
@@ -232,7 +233,7 @@ struct Frustum {
   /// @param c Z component of the plane normal.
   /// @param d distance coefficient of the plane.
   /// @return A normalized Plane.
-  static inline Plane<T> NormalizePlane(T a, T b, T c, T d) {
+  static inline Plane<T> normalizePlane(T a, T b, T c, T d) {
     const T length = std::sqrt(a * a + b * b + c * c);
     if (length == static_cast<T>(0)) {
       // A projection without a far plane; every point is inside of this.

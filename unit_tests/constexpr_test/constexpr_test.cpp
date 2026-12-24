@@ -191,6 +191,19 @@ TEST_F(ConstexprTests, ClassNewOverloads) {
   b->~SimdAware();
 }
 
+// These are the same in every build configuration.
+static_assert(Vector<float, 3>::Dims == 3 && Vector<float, 4>::Dims == 4);
+static_assert(Vector<float, 3>::reflect(Vector<float, 3>(1, -1, 0),
+                                        Vector<float, 3>(0, 1, 0))
+              == Vector<float, 3>(1, 1, 0));
+static_assert(project(Vector<float, 3>(1, 2, 3), Vector<float, 3>(1, 0, 0))
+              == Vector<float, 3>(1, 0, 0));
+static_assert(reject(Vector<float, 4>(1, 2, 3, 4), Vector<float, 4>(1, 0, 0, 0))
+              == Vector<float, 4>(0, 2, 3, 4));
+static_assert(Transform<float>(Vector<float, 3>(1, 2, 3)).toMatrix()
+              == Matrix<float, 4>::fromTranslationVector(Vector<float, 3>(1, 2,
+                                                                          3)));
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   printf("%s (%s)\n", argv[0], MATHKATA_BUILD_OPTIONS_STRING);

@@ -77,6 +77,8 @@ class Vector<float, 3> {
  public:
   typedef float Scalar;
   static constexpr int kDims = 3;
+  /// @brief Same as kDims, for consistency with the other vectors.
+  static constexpr int Dims = 3;
 
  private:
   /// Selects the constructor that leaves the elements unassigned. Private,
@@ -434,8 +436,12 @@ class Vector<float, 3> {
     if (std::is_constant_evaluated()) {
       return zip(v1, v2, std::divides<>{});
     }
-    return Vector<float, 3>(
-        simd4f_div(MATHKATA_VECTOR3_LOAD3(v1), MATHKATA_VECTOR3_LOAD3(v2)));
+#ifdef MATHKATA_COMPILE_WITH_PADDING
+    // The padding is 0 in both, and 0 / 0 raises a floating-point exception.
+    return Vector<float, 3>(simd4f_div(v1.simd3, simd4f_one_w(v2.simd3)));
+#else
+    return Vector<float, 3>(v1[0] / v2[0], v1[1] / v2[1], v1[2] / v2[2]);
+#endif  // MATHKATA_COMPILE_WITH_PADDING
   }
 
   static constexpr Vector<float, 3> lerp(const Vector<float, 3>& v1,
@@ -500,18 +506,18 @@ class Vector<float, 3> {
     return angleHelper(v1, v2);
   }
 
-  static inline Vector<float, 3> project(const Vector<float, 3>& v,
-                                         const Vector<float, 3>& onto) {
+  static constexpr Vector<float, 3> project(const Vector<float, 3>& v,
+                                            const Vector<float, 3>& onto) {
     return projectHelper(v, onto);
   }
 
-  static inline Vector<float, 3> reject(const Vector<float, 3>& v,
-                                        const Vector<float, 3>& from) {
+  static constexpr Vector<float, 3> reject(const Vector<float, 3>& v,
+                                           const Vector<float, 3>& from) {
     return rejectHelper(v, from);
   }
 
-  static inline Vector<float, 3> reflect(const Vector<float, 3>& incident,
-                                         const Vector<float, 3>& normal) {
+  static constexpr Vector<float, 3> reflect(const Vector<float, 3>& incident,
+                                            const Vector<float, 3>& normal) {
     return reflectHelper(incident, normal);
   }
 

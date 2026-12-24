@@ -17,6 +17,10 @@
 #ifndef MATHKATA_UTILITIES_H_
 #define MATHKATA_UTILITIES_H_
 
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -101,6 +105,8 @@
 #define MATHKATA_COMPILE_WITH_SIMD
 #endif  // _M_IX86_FP >= 2
 #endif
+// MSVC for ARM64 is left out: xsimd only supports NEON when the compiler
+// defines __ARM_NEON, which MSVC does not, so that target uses scalar code.
 #endif  // !defined(MATHKATA_COMPILE_WITHOUT_SIMD_SUPPORT)
 
 #ifdef DOXYGEN
@@ -402,10 +408,17 @@ T roundUpToPowerOf2(T x) {
 /// @param v Value to round up.
 /// @returns Value rounded up to the type's alignment boundary.
 template <typename T>
-constexpr size_t RoundUpToTypeBoundary(size_t v) {
+constexpr size_t roundUpToTypeBoundary(size_t v) {
   static_assert((alignof(T) & (alignof(T) - 1)) == 0,
                 "alignof(T) must be a power of 2");
   return (v + alignof(T) - 1) & ~(alignof(T) - 1);
+}
+
+/// @brief Old name of roundUpToTypeBoundary().
+template <typename T>
+[[deprecated("Use roundUpToTypeBoundary() instead")]]
+constexpr size_t RoundUpToTypeBoundary(size_t v) {
+  return roundUpToTypeBoundary<T>(v);
 }
 
 /// @}
@@ -426,32 +439,31 @@ constexpr size_t RoundUpToTypeBoundary(size_t v) {
 /// @{
 
 /// @def MATHKATA_ALIGNMENT
-/// @brief Alignment (in bytes) of memory allocated by AllocateAligned.
+/// @brief Alignment (in bytes) of memory allocated by allocateAligned.
 ///
-/// @see mathkata::AllocateAligned()
+/// @see mathkata::allocateAligned()
 /// @see mathkata::simd_allocator
 #define MATHKATA_ALIGNMENT 16
 
 /// @brief Allocate an aligned block of memory.
 /// @anchor mathkata_AllocateAligned
 ///
-/// This function allocates a block of memory aligned to MATHKATA_ALIGNMENT
-/// bytes.
-///
 /// @param n size of memory to allocate.
+/// @param alignment Alignment in bytes. Must be a power of 2 that is no smaller
+///        than MATHKATA_ALIGNMENT, which is the default.
 /// @return Pointer to aligned block of allocated memory or nullptr if
 /// allocation failed.
-inline void *AllocateAligned(size_t n) {
-#if defined(_MSC_VER)
+inline void *allocateAligned(size_t n, size_t alignment = MATHKATA_ALIGNMENT) {
+#if defined(_WIN32)
+  // The Windows runtime has no aligned_alloc(), whichever compiler is used.
   // A zero-size allocation must still return a unique pointer.
-  return _aligned_malloc(n == 0 ? 1 : n, MATHKATA_ALIGNMENT);
+  return _aligned_malloc(n == 0 ? 1 : n, alignment);
 #else
   // aligned_alloc() requires a size that is a non-zero multiple of the
   // alignment; some platforms return nullptr otherwise.
-  if (n > SIZE_MAX - (MATHKATA_ALIGNMENT - 1)) return nullptr;
-  const size_t blocks = (n + MATHKATA_ALIGNMENT - 1) / MATHKATA_ALIGNMENT;
-  return std::aligned_alloc(MATHKATA_ALIGNMENT,
-                            (blocks == 0 ? 1 : blocks) * MATHKATA_ALIGNMENT);
+  if (n > SIZE_MAX - (alignment - 1)) return nullptr;
+  const size_t blocks = (n + alignment - 1) / alignment;
+  return std::aligned_alloc(alignment, (blocks == 0 ? 1 : blocks) * alignment);
 #endif
 }
 
@@ -461,12 +473,14 @@ inline void *AllocateAligned(size_t n) {
 /// not return nullptr.
 ///
 /// @param n size of memory to allocate.
+/// @param alignment See allocateAligned().
 /// @return Pointer to aligned block of allocated memory, never nullptr. Free
-/// it with FreeAligned().
+/// it with freeAligned().
 /// @throws std::bad_alloc if the allocation failed. Builds with exceptions
 /// disabled abort instead.
-inline void *AllocateAlignedOrThrow(size_t n) {
-  void *const p = AllocateAligned(n);
+inline void *allocateAlignedOrThrow(size_t n,
+                                    size_t alignment = MATHKATA_ALIGNMENT) {
+  void *const p = allocateAligned(n, alignment);
   if (p == nullptr) {
 #if defined(__cpp_exceptions)
     throw std::bad_alloc();
@@ -477,16 +491,28 @@ inline void *AllocateAlignedOrThrow(size_t n) {
   return p;
 }
 
-/// @brief Deallocate a block of memory allocated with AllocateAligned().
+/// @brief Deallocate a block of memory allocated with allocateAligned().
 /// @anchor mathkata_FreeAligned
 ///
 /// @param p Pointer to memory to deallocate.
-inline void FreeAligned(void *p) {
-#if defined(_MSC_VER)
+inline void freeAligned(void *p) {
+#if defined(_WIN32)
   _aligned_free(p);
 #else
   std::free(p);
 #endif
+}
+
+/// @brief Old name of allocateAligned().
+[[deprecated("Use allocateAligned() instead")]]
+inline void *AllocateAligned(size_t n) {
+  return allocateAligned(n);
+}
+
+/// @brief Old name of freeAligned().
+[[deprecated("Use freeAligned() instead")]]
+inline void FreeAligned(void *p) {
+  freeAligned(p);
 }
 
 /// @brief SIMD-safe memory allocator, for use with STL types like std::vector.
@@ -499,8 +525,13 @@ inline void FreeAligned(void *p) {
 /// @see MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE
 /// @tparam T type allocated by this object.
 template <typename T>
-class simd_allocator : public std::allocator<T> {
+class simd_allocator {
+  // This does not inherit from std::allocator. Every allocation function that
+  // class gains, such as allocate_at_least() in C++23, would return memory that
+  // deallocate() cannot free.
  public:
+  /// Type of the allocated objects.
+  typedef T value_type;
   /// size type.
   typedef size_t size_type;
   /// Pointer of type T.
@@ -509,19 +540,12 @@ class simd_allocator : public std::allocator<T> {
   typedef const T *const_pointer;
 
   /// Constructs a simd_allocator.
-  simd_allocator() throw() : std::allocator<T>() {}
-  /// @brief Constructs and copies a simd_allocator.
+  constexpr simd_allocator() noexcept = default;
+  /// @brief Constructs a simd_allocator from one for another type.
   ///
-  /// @param a Allocator to copy.
-  simd_allocator(const simd_allocator &a) throw() : std::allocator<T>(a) {}
-  /// @brief Constructs and copies a simd_allocator.
-  ///
-  /// @param a Allocator to copy.
-  /// @tparam U type of the object allocated by the allocator to copy.
+  /// @tparam U type of the object allocated by the other allocator.
   template <class U>
-  simd_allocator(const simd_allocator<U> &a) throw() : std::allocator<T>(a) {}
-  /// @brief Destructs a simd_allocator.
-  ~simd_allocator() throw() {}
+  constexpr simd_allocator(const simd_allocator<U> &) noexcept {}
 
   /// @brief Obtains an allocator of a different type.
   ///
@@ -540,13 +564,22 @@ class simd_allocator : public std::allocator<T> {
   pointer allocate(size_type n) {
     // SIZE_MAX is a request that always fails, so overflow is reported too.
     const size_type bytes = n > SIZE_MAX / sizeof(T) ? SIZE_MAX : n * sizeof(T);
-    return static_cast<pointer>(AllocateAlignedOrThrow(bytes));
+    constexpr size_type alignment =
+        alignof(T) > MATHKATA_ALIGNMENT ? alignof(T) : MATHKATA_ALIGNMENT;
+    return static_cast<pointer>(allocateAlignedOrThrow(bytes, alignment));
   }
 
   /// Deallocate memory referenced by pointer p.
   ///
   /// @param p Pointer to memory to deallocate.
-  void deallocate(pointer p, size_type) { FreeAligned(p); }
+  void deallocate(pointer p, size_type) { freeAligned(p); }
+
+  /// @brief Every simd_allocator can free the memory of every other one.
+  template <class U>
+  friend constexpr bool operator==(const simd_allocator &,
+                                   const simd_allocator<U> &) noexcept {
+    return true;
+  }
 };
 
 /// @def MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE
@@ -559,51 +592,51 @@ class simd_allocator : public std::allocator<T> {
 /// to the end of your main .cpp file.
 #define MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE                     \
   void *operator new(std::size_t n) {                                    \
-    return mathkata::AllocateAlignedOrThrow(n);                          \
+    return mathkata::allocateAlignedOrThrow(n);                          \
   }                                                                      \
   void *operator new[](std::size_t n) {                                  \
-    return mathkata::AllocateAlignedOrThrow(n);                          \
+    return mathkata::allocateAlignedOrThrow(n);                          \
   }                                                                      \
   void *operator new(std::size_t n, const std::nothrow_t &) noexcept {   \
-    return mathkata::AllocateAligned(n);                                 \
+    return mathkata::allocateAligned(n);                                 \
   }                                                                      \
   void *operator new[](std::size_t n, const std::nothrow_t &) noexcept { \
-    return mathkata::AllocateAligned(n);                                 \
+    return mathkata::allocateAligned(n);                                 \
   }                                                                      \
-  void operator delete(void *p) noexcept { mathkata::FreeAligned(p); }   \
-  void operator delete[](void *p) noexcept { mathkata::FreeAligned(p); } \
+  void operator delete(void *p) noexcept { mathkata::freeAligned(p); }   \
+  void operator delete[](void *p) noexcept { mathkata::freeAligned(p); } \
   void operator delete(void *p, const std::nothrow_t &) noexcept {       \
-    mathkata::FreeAligned(p);                                            \
+    mathkata::freeAligned(p);                                            \
   }                                                                      \
   void operator delete[](void *p, const std::nothrow_t &) noexcept {     \
-    mathkata::FreeAligned(p);                                            \
+    mathkata::freeAligned(p);                                            \
   }
 
 /// @def MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE
 /// @brief Macro which defines the new and delete for MathKata classes.
 #define MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE                           \
   static void *operator new(std::size_t n) {                                  \
-    return mathkata::AllocateAlignedOrThrow(n);                               \
+    return mathkata::allocateAlignedOrThrow(n);                               \
   }                                                                           \
   static void *operator new[](std::size_t n) {                                \
-    return mathkata::AllocateAlignedOrThrow(n);                               \
+    return mathkata::allocateAlignedOrThrow(n);                               \
   }                                                                           \
   static void *operator new(std::size_t n, const std::nothrow_t &) noexcept { \
-    return mathkata::AllocateAligned(n);                                      \
+    return mathkata::allocateAligned(n);                                      \
   }                                                                           \
   static void *operator new[](std::size_t n,                                  \
                               const std::nothrow_t &) noexcept {              \
-    return mathkata::AllocateAligned(n);                                      \
+    return mathkata::allocateAligned(n);                                      \
   }                                                                           \
-  static void operator delete(void *p) noexcept { mathkata::FreeAligned(p); } \
+  static void operator delete(void *p) noexcept { mathkata::freeAligned(p); } \
   static void operator delete[](void *p) noexcept {                           \
-    mathkata::FreeAligned(p);                                                 \
+    mathkata::freeAligned(p);                                                 \
   }                                                                           \
   static void operator delete(void *p, const std::nothrow_t &) noexcept {     \
-    mathkata::FreeAligned(p);                                                 \
+    mathkata::freeAligned(p);                                                 \
   }                                                                           \
   static void operator delete[](void *p, const std::nothrow_t &) noexcept {   \
-    mathkata::FreeAligned(p);                                                 \
+    mathkata::freeAligned(p);                                                 \
   }                                                                           \
   static void *operator new(std::size_t, void *p) noexcept { return p; }      \
   static void *operator new[](std::size_t, void *p) noexcept { return p; }    \

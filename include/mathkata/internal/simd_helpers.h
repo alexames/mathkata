@@ -152,6 +152,11 @@ inline simd4f simd4f_zero_w(simd4f v) {
   return _mm_and_ps(v, _mm_castsi128_ps(_mm_setr_epi32(-1, -1, -1, 0)));
 }
 
+/// @brief Set the W component to 1, preserving X, Y, Z.
+inline simd4f simd4f_one_w(simd4f v) {
+  return _mm_or_ps(simd4f_zero_w(v), _mm_setr_ps(0.0f, 0.0f, 0.0f, 1.0f));
+}
+
 // ---- Dot products ----
 
 inline float simd4f_dot3_scalar(simd4f a, simd4f b) {
@@ -192,6 +197,12 @@ inline simd4f simd4f_splat_w(simd4f v) { return batch4f(batch4f(v).get(3)); }
 inline simd4f simd4f_zero_w(simd4f v) {
   batch4f b(v);
   return batch4f(b.get(0), b.get(1), b.get(2), 0.0f);
+}
+
+/// @brief Set the W component to 1, preserving X, Y, Z.
+inline simd4f simd4f_one_w(simd4f v) {
+  batch4f b(v);
+  return batch4f(b.get(0), b.get(1), b.get(2), 1.0f);
 }
 
 // ---- Dot products ----

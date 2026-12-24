@@ -18,6 +18,7 @@
 
 #include <cmath>
 
+#include "mathkata/ray.h"
 #include "mathkata/vector.h"
 
 /// @file mathkata/triangle.h
@@ -84,9 +85,17 @@ struct Triangle {
   inline T area() const {
     const Vector<T, N> ab = b - a;
     const Vector<T, N> ac = c - a;
-    const T d = dot(ab, ac);
-    const T squared = ab.lengthSquared() * ac.lengthSquared() - d * d;
-    return squared > T(0) ? std::sqrt(squared) / T(2) : T(0);
+    // The general formula subtracts nearly equal values for thin triangles, so
+    // use the cross product where there is one.
+    if constexpr (N == 2) {
+      return std::abs(cross(ab, ac)) / T(2);
+    } else if constexpr (N == 3) {
+      return cross(ab, ac).length() / T(2);
+    } else {
+      const T d = dot(ab, ac);
+      const T squared = ab.lengthSquared() * ac.lengthSquared() - d * d;
+      return squared > T(0) ? std::sqrt(squared) / T(2) : T(0);
+    }
   }
 
   /// @brief Calculate the direction the triangle faces.
@@ -111,55 +120,71 @@ struct Triangle {
     const Vector<T, N> ab = b - a;
     const Vector<T, N> ac = c - a;
     const Vector<T, N> ap = point - a;
-    const T ab_ab = dot(ab, ab);
-    const T ab_ac = dot(ab, ac);
-    const T ac_ac = dot(ac, ac);
-    const T ap_ab = dot(ap, ab);
-    const T ap_ac = dot(ap, ac);
-    const T denominator = ab_ab * ac_ac - ab_ac * ab_ac;
-    const T v = (ac_ac * ap_ab - ab_ac * ap_ac) / denominator;
-    const T w = (ab_ab * ap_ac - ab_ac * ap_ab) / denominator;
+    T v = T(0);
+    T w = T(0);
+    if constexpr (N == 2) {
+      const T denominator = cross(ab, ac);
+      v = cross(ap, ac) / denominator;
+      w = cross(ab, ap) / denominator;
+    } else if constexpr (N == 3) {
+      const Vector<T, 3> n = cross(ab, ac);
+      const T denominator = dot(n, n);
+      v = dot(cross(ap, ac), n) / denominator;
+      w = dot(cross(ab, ap), n) / denominator;
+    } else {
+      const T ab_ab = dot(ab, ab);
+      const T ab_ac = dot(ab, ac);
+      const T ac_ac = dot(ac, ac);
+      const T ap_ab = dot(ap, ab);
+      const T ap_ac = dot(ap, ac);
+      const T denominator = ab_ab * ac_ac - ab_ac * ab_ac;
+      v = (ac_ac * ap_ab - ab_ac * ap_ac) / denominator;
+      w = (ab_ab * ap_ac - ab_ac * ap_ab) / denominator;
+    }
     return Vector<T, 3>(T(1) - v - w, v, w);
   }
 
   /// @brief Find the point of the triangle that is nearest to another point.
   ///
+  /// This also works when the corners are on one line or are the same point.
+  ///
   /// @param point The point to search from.
   /// @return The nearest point on the triangle.
   constexpr Vector<T, N> closestPoint(const Vector<T, N>& point) const {
-    // Check which corner, edge or face region the point is in. See Ericson,
-    // Real-Time Collision Detection, section 5.1.5.
+    // If the point is not above the face, the nearest point is on an edge.
+    if (hasArea()) {
+      const Vector<T, 3> weights = barycentric(point);
+      if (weights.x >= T(0) && weights.y >= T(0) && weights.z >= T(0)) {
+        return a + (b - a) * weights.y + (c - a) * weights.z;
+      }
+    }
+    Vector<T, N> best = LineSegment<T, N>(a, b).closestPoint(point);
+    T best_squared = Vector<T, N>::distanceSquared(best, point);
+    for (const LineSegment<T, N>& edge :
+         {LineSegment<T, N>(b, c), LineSegment<T, N>(c, a)}) {
+      const Vector<T, N> candidate = edge.closestPoint(point);
+      const T squared = Vector<T, N>::distanceSquared(candidate, point);
+      if (squared < best_squared) {
+        best = candidate;
+        best_squared = squared;
+      }
+    }
+    return best;
+  }
+
+ private:
+  /// @brief Whether barycentric() has a non-zero value to divide by.
+  constexpr bool hasArea() const {
     const Vector<T, N> ab = b - a;
     const Vector<T, N> ac = c - a;
-    const Vector<T, N> ap = point - a;
-    const T d1 = dot(ab, ap);
-    const T d2 = dot(ac, ap);
-    if (d1 <= T(0) && d2 <= T(0)) return a;
-
-    const Vector<T, N> bp = point - b;
-    const T d3 = dot(ab, bp);
-    const T d4 = dot(ac, bp);
-    if (d3 >= T(0) && d4 <= d3) return b;
-
-    const Vector<T, N> cp = point - c;
-    const T d5 = dot(ab, cp);
-    const T d6 = dot(ac, cp);
-    if (d6 >= T(0) && d5 <= d6) return c;
-
-    const T vc = d1 * d4 - d3 * d2;
-    if (vc <= T(0) && d1 >= T(0) && d3 <= T(0)) {
-      return a + ab * (d1 / (d1 - d3));
+    if constexpr (N == 2) {
+      return cross(ab, ac) != T(0);
+    } else if constexpr (N == 3) {
+      return cross(ab, ac).lengthSquared() > T(0);
+    } else {
+      const T d = dot(ab, ac);
+      return ab.lengthSquared() * ac.lengthSquared() - d * d > T(0);
     }
-    const T vb = d5 * d2 - d1 * d6;
-    if (vb <= T(0) && d2 >= T(0) && d6 <= T(0)) {
-      return a + ac * (d2 / (d2 - d6));
-    }
-    const T va = d3 * d6 - d5 * d4;
-    if (va <= T(0) && d4 >= d3 && d5 >= d6) {
-      return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
-    }
-    const T sum = va + vb + vc;
-    return a + ab * (vb / sum) + ac * (vc / sum);
   }
 };
 

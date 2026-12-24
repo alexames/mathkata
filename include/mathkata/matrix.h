@@ -104,9 +104,10 @@ template <class T, int Rows, int Cols>
 constexpr Matrix<T, Rows, Cols> identityHelper();
 template <class T, int Rows, int Cols>
 inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
-                          Matrix<T, Rows, Cols>* const inverse, T det_thresh);
+                          Matrix<T, Rows, Cols>* const inverse, T det_thresh,
+                          T tolerance);
 template <class T, int size1, int size2, int size3>
-constexpr void TimesHelper(const Matrix<T, size1, size2>& m1,
+constexpr void timesHelper(const Matrix<T, size1, size2>& m1,
                            const Matrix<T, size2, size3>& m2,
                            Matrix<T, size1, size3>* out_m);
 template <class T, int Rows, int Cols>
@@ -137,6 +138,12 @@ static inline Matrix<T, Rows, Cols> fromTypeHelper(
 
 template <typename T, int Rows, int Cols, typename CompatibleT>
 static inline CompatibleT toTypeHelper(const Matrix<T, Rows, Cols>& m);
+
+/// @brief Relative rounding error of the determinants that are computed while
+///        inverting a matrix: a small multiple of epsilon.
+template <class T>
+inline constexpr T kDeterminantTolerance =
+    T(8) * std::numeric_limits<T>::epsilon();
 
 /// Struct used for template specialization for functions that return constants.
 template <class T>
@@ -491,7 +498,8 @@ class Matrix {
   ///
   /// @param s Scalar to add to this Matrix.
   /// @return Matrix containing the result.
-  constexpr Matrix<T, Rows, Cols> operator+(T s) const {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols> operator+(S s) const {
     MATHKATA_MAT_OPERATOR(data_[i] + s);
   }
 
@@ -499,7 +507,8 @@ class Matrix {
   ///
   /// @param s Scalar to subtract from this matrix.
   /// @return Matrix containing the result.
-  constexpr Matrix<T, Rows, Cols> operator-(T s) const {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols> operator-(S s) const {
     MATHKATA_MAT_OPERATOR(data_[i] - s);
   }
 
@@ -507,7 +516,8 @@ class Matrix {
   ///
   /// @param s Scalar to multiply with this Matrix.
   /// @return Matrix containing the result.
-  constexpr Matrix<T, Rows, Cols> operator*(T s) const {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols> operator*(S s) const {
     MATHKATA_MAT_OPERATOR(data_[i] * s);
   }
 
@@ -515,9 +525,10 @@ class Matrix {
   ///
   /// @param s Scalar to divide this Matrix by. Must be non-zero.
   /// @return Matrix containing the result.
-  constexpr Matrix<T, Rows, Cols> operator/(T s) const {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols> operator/(S s) const {
     if constexpr (std::is_floating_point_v<T>) {
-      return (*this) * (T(1) / s);
+      return (*this) * (T(1) / static_cast<T>(s));
     } else {
       // 1 / s truncates to zero for integers.
       MATHKATA_MAT_OPERATOR(data_[i] / s);
@@ -538,7 +549,7 @@ class Matrix {
                   "operator* requires square matrices; use multiply() for "
                   "non-square matrix multiplication");
     auto result = Matrix<T, Rows, Cols>::uninitialized();
-    TimesHelper(*this, m, &result);
+    timesHelper(*this, m, &result);
     return result;
   }
 
@@ -562,7 +573,8 @@ class Matrix {
   ///
   /// @param s Scalar to add to each element of this Matrix.
   /// @return Reference to this class.
-  constexpr Matrix<T, Rows, Cols>& operator+=(T s) {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols>& operator+=(S s) {
     MATHKATA_MAT_SELF_OPERATOR(data_[i] += s);
   }
 
@@ -570,7 +582,8 @@ class Matrix {
   ///
   /// @param s Scalar to subtract from each element of this Matrix.
   /// @return Reference to this class.
-  constexpr Matrix<T, Rows, Cols>& operator-=(T s) {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols>& operator-=(S s) {
     MATHKATA_MAT_SELF_OPERATOR(data_[i] -= s);
   }
 
@@ -578,7 +591,8 @@ class Matrix {
   ///
   /// @param s Scalar to multiply with each element of this Matrix.
   /// @return Reference to this class.
-  constexpr Matrix<T, Rows, Cols>& operator*=(T s) {
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols>& operator*=(S s) {
     MATHKATA_MAT_SELF_OPERATOR(data_[i] *= s);
   }
 
@@ -586,7 +600,10 @@ class Matrix {
   ///
   /// @param s Scalar to divide this Matrix by. Must be non-zero.
   /// @return Reference to this class.
-  constexpr Matrix<T, Rows, Cols>& operator/=(T s) { return *this = *this / s; }
+  template <internal::ScalarFor<T> S>
+  constexpr Matrix<T, Rows, Cols>& operator/=(S s) {
+    return *this = *this / s;
+  }
 
   /// @brief multiply this Matrix with another Matrix (in-place).
   ///
@@ -601,7 +618,7 @@ class Matrix {
                   "operator*= requires square matrices; use multiply() for "
                   "non-square matrix multiplication");
     const Matrix<T, Rows, Cols> copy_of_this(*this);
-    TimesHelper(copy_of_this, m, this);
+    timesHelper(copy_of_this, m, this);
     return *this;
   }
 
@@ -610,13 +627,15 @@ class Matrix {
   /// This calculates the inverse Matrix such that
   /// <code>m * m.inverse()</code> is the identity.
   /// @pre The matrix must be invertible. In debug builds, an assertion failure
-  ///      is triggered for singular matrices. Use inverseWithDeterminantCheck()
+  ///      is triggered if the determinant is zero or not finite. A matrix that
+  ///      is only nearly singular is still inverted, because camera matrices
+  ///      with a small near plane often are. Use inverseWithDeterminantCheck()
   ///      when invertibility is uncertain.
-  /// @return Matrix containing the result. If the matrix is singular and
-  ///      assertions are disabled, every element is NaN.
+  /// @return Matrix containing the result. If the determinant is zero or not
+  ///      finite and assertions are disabled, every element is NaN.
   inline Matrix<T, Rows, Cols> inverse() const {
     auto inverse = Matrix<T, Rows, Cols>::uninitialized();
-    if (!inverseWithDeterminantCheck(&inverse)) {
+    if (!inverseHelper(*this, &inverse, T(0), T(0))) {
       assert(false && "Matrix is not invertible");
       return Matrix<T, Rows, Cols>(std::numeric_limits<T>::quiet_NaN());
     }
@@ -629,11 +648,15 @@ class Matrix {
   /// the rounding error made while computing it. That test is relative to the
   /// elements, so scaling a matrix does not change whether it is invertible.
   ///
+  /// @note This is stricter than inverse(). It can reject the product of a
+  /// projection and a view matrix when the camera is far from the origin and
+  /// the near plane is close, although the inverse is still useful.
+  ///
   /// @param inverse Receives the inverse; not written if there is none.
   /// @return Whether the matrix is invertible.
   inline bool inverseWithDeterminantCheck(
       Matrix<T, Rows, Cols>* const inverse) const {
-    return inverseHelper(*this, inverse, T(0));
+    return inverseHelper(*this, inverse, T(0), kDeterminantTolerance<T>);
   }
 
   /// @brief Calculate the inverse of this Matrix, treating a determinant
@@ -648,7 +671,7 @@ class Matrix {
   /// @return Whether the matrix is invertible.
   inline bool inverseWithDeterminantCheck(Matrix<T, Rows, Cols>* const inverse,
                                           T det_thresh) const {
-    return inverseHelper(*this, inverse, det_thresh);
+    return inverseHelper(*this, inverse, det_thresh, kDeterminantTolerance<T>);
   }
 
   /// @brief Calculate the determinant of this Matrix.
@@ -1072,9 +1095,9 @@ class Matrix {
   /// @param rotation The rotation of the object.
   /// @param scale The scale of the object.
   /// @return 3-dimensional transform Matrix.
-  static inline Matrix<T, 4, 4> transform(const Vector<T, 3>& position,
-                                          const Matrix<T, 3, 3>& rotation,
-                                          const Vector<T, 3>& scale) {
+  static constexpr Matrix<T, 4, 4> transform(const Vector<T, 3>& position,
+                                             const Matrix<T, 3, 3>& rotation,
+                                             const Vector<T, 3>& scale) {
     return transformHelper(position, rotation, scale);
   }
 
@@ -1358,7 +1381,7 @@ constexpr Vector<T, 3> transformPoint3D(const Matrix<T, 4, 4>& m,
 /// @tparam size2 Number of Cols in the returned Matrix and Rows in m2.
 /// @tparam size3 Number of Cols in m3.
 template <class T, int size1, int size2, int size3>
-constexpr void TimesHelper(const Matrix<T, size1, size2>& m1,
+constexpr void timesHelper(const Matrix<T, size1, size2>& m1,
                            const Matrix<T, size2, size3>& m2,
                            Matrix<T, size1, size3>* out_m) {
   for (int i = 0; i < size1; i++) {
@@ -1375,7 +1398,7 @@ constexpr void TimesHelper(const Matrix<T, size1, size2>& m1,
 
 /// @cond MATHKATA_INTERNAL
 template <class T>
-constexpr void TimesHelper(const Matrix<T, 2, 2>& m1, const Matrix<T, 2, 2>& m2,
+constexpr void timesHelper(const Matrix<T, 2, 2>& m1, const Matrix<T, 2, 2>& m2,
                            Matrix<T, 2, 2>* out_m) {
   Matrix<T, 2, 2>& out = *out_m;
   out[0] = m1[0] * m2[0] + m1[2] * m2[1];
@@ -1387,7 +1410,7 @@ constexpr void TimesHelper(const Matrix<T, 2, 2>& m1, const Matrix<T, 2, 2>& m2,
 
 /// @cond MATHKATA_INTERNAL
 template <typename T>
-constexpr void TimesHelper(const Matrix<T, 3, 3>& m1, const Matrix<T, 3, 3>& m2,
+constexpr void timesHelper(const Matrix<T, 3, 3>& m1, const Matrix<T, 3, 3>& m2,
                            Matrix<T, 3, 3>* out_m) {
   Matrix<T, 3, 3>& out = *out_m;
   {
@@ -1413,7 +1436,7 @@ constexpr void TimesHelper(const Matrix<T, 3, 3>& m1, const Matrix<T, 3, 3>& m2,
 
 /// @cond MATHKATA_INTERNAL
 template <class T>
-constexpr void TimesHelper(const Matrix<T, 4, 4>& m1, const Matrix<T, 4, 4>& m2,
+constexpr void timesHelper(const Matrix<T, 4, 4>& m1, const Matrix<T, 4, 4>& m2,
                            Matrix<T, 4, 4>* out_m) {
   Matrix<T, 4, 4>& out = *out_m;
   {
@@ -1553,14 +1576,14 @@ static constexpr Matrix<T, 4, 4> outerProductHelper(const Vector<T, 4>& v1,
 /// @param determinant The computed determinant.
 /// @param magnitude The same sum of products as the determinant, but with the
 ///        absolute value of every term. Rounding error is proportional to it.
-/// @return true if the determinant is zero, not a number, or all rounding
-///         error.
+/// @param tolerance Rounding error relative to the magnitude, or 0 to only
+///        check that the determinant can be divided by.
+/// @return true if the determinant is zero, not finite, or all rounding error.
 template <class T>
-inline bool isSingularHelper(T determinant, T magnitude) {
-  // The error bound for these few operations is a small multiple of epsilon.
-  const T error = T(8) * std::numeric_limits<T>::epsilon() * magnitude;
+inline bool isSingularHelper(T determinant, T magnitude, T tolerance) {
   const T size = determinant < T(0) ? -determinant : determinant;
-  return determinant == T(0) || !(size > error);
+  if (!(size > T(0)) || size > std::numeric_limits<T>::max()) return true;
+  return tolerance > T(0) && !(size > tolerance * magnitude);
 }
 
 /// @brief Absolute value that also accepts integers.
@@ -1579,13 +1602,15 @@ constexpr T absHelper(T value) {
 /// isSingularHelper() says so or its determinant is below det_thresh.
 template <class T, int Rows, int Cols>
 inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
-                          Matrix<T, Rows, Cols>* const inverse, T det_thresh) {
+                          Matrix<T, Rows, Cols>* const inverse, T det_thresh,
+                          T tolerance) {
   static_assert(sizeof(T) == 0,
                 "Matrix::inverse() is only implemented for "
                 "2x2, 3x3, and 4x4 matrices");
   (void)m;
   (void)inverse;
   (void)det_thresh;
+  (void)tolerance;
   return false;
 }
 /// @endcond
@@ -1593,10 +1618,12 @@ inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
 /// @cond MATHKATA_INTERNAL
 template <class T>
 inline bool inverseHelper(const Matrix<T, 2, 2>& m,
-                          Matrix<T, 2, 2>* const inverse, T det_thresh) {
+                          Matrix<T, 2, 2>* const inverse, T det_thresh,
+                          T tolerance) {
   const T determinant = m[0] * m[3] - m[1] * m[2];
   if (isSingularHelper(determinant,
-                       absHelper(m[0] * m[3]) + absHelper(m[1] * m[2]))
+                       absHelper(m[0] * m[3]) + absHelper(m[1] * m[2]),
+                       tolerance)
       || absHelper(determinant) < det_thresh) {
     return false;
   }
@@ -1613,11 +1640,13 @@ inline bool inverseHelper(const Matrix<T, 2, 2>& m,
 ///        which is |m| when m is exact.
 /// @param inverse Receives the inverse; not written if there is none.
 /// @param det_thresh Minimum absolute value of the determinant.
+/// @param tolerance See isSingularHelper().
 /// @return Whether the matrix is invertible.
 template <class T>
 inline bool inverse3x3Helper(const Matrix<T, 3, 3>& m,
                              const Matrix<T, 3, 3>& magnitude,
-                             Matrix<T, 3, 3>* const inverse, T det_thresh) {
+                             Matrix<T, 3, 3>* const inverse, T det_thresh,
+                             T tolerance) {
   // Find determinant of matrix.
   const T sub11 = m[4] * m[8] - m[5] * m[7];
   const T sub12 = -m[1] * m[8] + m[2] * m[7];
@@ -1627,7 +1656,7 @@ inline bool inverse3x3Helper(const Matrix<T, 3, 3>& m,
   const T determinant_magnitude = a[0] * (a[4] * a[8] + a[5] * a[7])
                                   + a[3] * (a[1] * a[8] + a[2] * a[7])
                                   + a[6] * (a[1] * a[5] + a[2] * a[4]);
-  if (isSingularHelper(determinant, determinant_magnitude)
+  if (isSingularHelper(determinant, determinant_magnitude, tolerance)
       || absHelper(determinant) < det_thresh) {
     return false;
   }
@@ -1642,10 +1671,11 @@ inline bool inverse3x3Helper(const Matrix<T, 3, 3>& m,
 
 template <class T>
 inline bool inverseHelper(const Matrix<T, 3, 3>& m,
-                          Matrix<T, 3, 3>* const inverse, T det_thresh) {
+                          Matrix<T, 3, 3>* const inverse, T det_thresh,
+                          T tolerance) {
   auto magnitude = Matrix<T, 3, 3>::uninitialized();
   for (int i = 0; i < 9; ++i) magnitude[i] = absHelper(m[i]);
-  return inverse3x3Helper(m, magnitude, inverse, det_thresh);
+  return inverse3x3Helper(m, magnitude, inverse, det_thresh, tolerance);
 }
 /// @endcond
 
@@ -1683,7 +1713,7 @@ inline int findLargestPivotElem(const Matrix<T, 4, 4>& m) {
 /// @cond MATHKATA_INTERNAL
 template <class T>
 bool inverseHelper(const Matrix<T, 4, 4>& m, Matrix<T, 4, 4>* const inverse,
-                   T det_thresh) {
+                   T det_thresh, T tolerance) {
   // This will find the pivot element.
   int pivot_elem = findLargestPivotElem(m);
   // This will perform the pivot and find the row, column, and 3x3 submatrix
@@ -1730,7 +1760,7 @@ bool inverseHelper(const Matrix<T, 4, 4>& m, Matrix<T, 4, 4>* const inverse,
   auto mat_inverse = Matrix<T, 3>::uninitialized();
   // The determinant of m is the pivot times that of the 3x3 matrix.
   if (!inverse3x3Helper(matrix, magnitude, &mat_inverse,
-                        det_thresh / absHelper(pivot_value))) {
+                        det_thresh / absHelper(pivot_value), tolerance)) {
     return false;
   }
   Vector<T, 3> col_inverse = mat_inverse * (column * inv);
@@ -1836,7 +1866,7 @@ static inline Matrix<T, 4, 4> orthoHelper(T left, T right, T bottom, T top,
 /// looks at "at" from eye position "eye" with the up vector "up".  The axes
 /// are returned in a 4 element "axes" array.
 template <class T, Handedness H>
-static void LookAtHelperCalculateAxes(const Vector<T, 3>& at,
+static void lookAtHelperCalculateAxes(const Vector<T, 3>& at,
                                       const Vector<T, 3>& eye,
                                       const Vector<T, 3>& up,
                                       Vector<T, 3>* const axes) {
@@ -1864,7 +1894,7 @@ static inline Matrix<T, 4, 4> lookAtHelper(const Vector<T, 3>& at,
                                            const Vector<T, 3>& eye,
                                            const Vector<T, 3>& up) {
   UninitializedArray<Vector<T, 3>, 4> axes;
-  LookAtHelperCalculateAxes<T, H>(at, eye, up, axes.data());
+  lookAtHelperCalculateAxes<T, H>(at, eye, up, axes.data());
   const Vector<T, 4> column0(axes[0][0], axes[1][0], axes[2][0], 0);
   const Vector<T, 4> column1(axes[0][1], axes[1][1], axes[2][1], 0);
   const Vector<T, 4> column2(axes[0][2], axes[1][2], axes[2][2], 0);
@@ -1911,7 +1941,8 @@ static inline bool unProjectHelper(const Vector<T, 3>& window_coord,
   }
   Matrix<T, 4, 4> mvp = projection * model_view;
   auto matrix = Matrix<T, 4, 4>::uninitialized();
-  if (!mvp.inverseWithDeterminantCheck(&matrix)) {
+  // The strict check would reject cameras that are far from the origin.
+  if (!inverseHelper(mvp, &matrix, T(0), T(0))) {
     return false;
   }
   Vector<T, 4> standardized = Vector<T, 4>(
@@ -2007,7 +2038,7 @@ typedef Matrix<float, 4, 3> AffineTransform;
 #endif
 
 // Include SIMD-optimized 4x4 matrix operations when SIMD is enabled.
-// These replace the scalar TimesHelper and operator* specializations above.
+// These replace the scalar timesHelper and operator* specializations above.
 #include "mathkata/internal/matrix_4x4_simd.h"
 
 #endif  // MATHKATA_MATRIX_H_

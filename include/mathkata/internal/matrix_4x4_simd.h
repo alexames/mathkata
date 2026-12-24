@@ -50,7 +50,7 @@ constexpr Vector<float, 4> operator*(const Matrix<float, 4, 4>& m,
 ///           + m1.col2 * splat(m2_col.z)
 ///           + m1.col3 * splat(m2_col.w)
 template <>
-constexpr void TimesHelper(const Matrix<float, 4, 4>& m1,
+constexpr void timesHelper(const Matrix<float, 4, 4>& m1,
                            const Matrix<float, 4, 4>& m2,
                            Matrix<float, 4, 4>* out_m) {
   if (std::is_constant_evaluated()) {

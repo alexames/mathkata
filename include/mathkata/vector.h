@@ -123,7 +123,7 @@ static inline CompatibleT toTypeHelper(const Vector<T, Dims>& v);
 /// <p>
 /// For example, to pack (store) an unpacked to packed vector:<br>
 /// <blockquote><code><pre>
-/// VectorPacked<float, 3> packed;
+/// auto packed = VectorPacked<float, 3>::uninitialized();
 /// Vector<float, 3> vector(3, 2, 1);
 /// vector.pack(&packed);
 /// </pre></code></blockquote>
@@ -797,7 +797,7 @@ class Vector {
 /// @note: The likelyhood of two float values being the same is very small.
 /// Instead consider comparing the difference between two float vectors using
 /// lengthSquared() with an epsilon value.
-/// For example, v1.lengthSquared(v2) < epsilon.
+/// For example, v1.lengthSquared() < epsilon.
 ///
 /// @return true if the 2 vectors contains the same value, false otherwise.
 template <class T, int Dims>
@@ -1166,13 +1166,13 @@ constexpr Vector<T, Dims> minHelper(const Vector<T, Dims>& v1,
 /// @return angle between vectors v1 and v2.
 template <class T, int Dims>
 inline T angleHelper(const Vector<T, Dims>& v1, const Vector<T, Dims>& v2) {
-  // Applying law of cosines.
-  // https://stackoverflow.com/questions/10507620/finding-the-angle-between-vectors
-  const T divisor = v1.length() * v2.length();
-  assert(divisor != T(0));
-  const T cos_val = Vector<T, Dims>::dotProduct(v1, v2) / divisor;
-  // clamp to [-1, 1] to avoid NaN from acos due to floating point error.
-  return std::acos(clamp(cos_val, T(-1), T(1)));
+  assert(lengthSquaredHelper(v1) != T(0) && lengthSquaredHelper(v2) != T(0));
+  // acos(dot(v1, v2)) loses half of its digits for small angles. The sum and
+  // difference of unit vectors are the diagonals of a rhombus, which are
+  // perpendicular, so they give the half angle at full precision.
+  const Vector<T, Dims> unit1 = v1.normalized();
+  const Vector<T, Dims> unit2 = v2.normalized();
+  return T(2) * std::atan2((unit1 - unit2).length(), (unit1 + unit2).length());
 }
 
 /// @cond MATHKATA_INTERNAL

@@ -54,7 +54,7 @@ struct Color {
   /// Each component is divided by 255 to produce a value in [0, 1].
   ///
   /// @return A Vector<float, 4> with normalized RGBA values.
-  inline Vector<float, 4> toNormalized() const {
+  constexpr Vector<float, 4> toNormalized() const {
     return Vector<float, 4>(
         static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
         static_cast<float>(b) / 255.0f, static_cast<float>(a) / 255.0f);
@@ -62,16 +62,13 @@ struct Color {
 
   /// @brief Create a color from a normalized float vector.
   ///
-  /// Each component is multiplied by 255 and clamped to [0, 255].
+  /// Each component is multiplied by 255 and clamped to [0, 255]. A component
+  /// that is not a number becomes 0.
   ///
   /// @param v A Vector<float, 4> with RGBA values in [0, 1].
   /// @return The corresponding Color.
-  static inline Color fromNormalized(const Vector<float, 4>& v) {
-    return Color(
-        static_cast<uint8_t>(std::clamp(v[0], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[1], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[2], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[3], 0.0f, 1.0f) * 255.0f + 0.5f));
+  static constexpr Color fromNormalized(const Vector<float, 4>& v) {
+    return Color(toByte(v[0]), toByte(v[1]), toByte(v[2]), toByte(v[3]));
   }
 
   /// @brief Add a color to this color with clamping.
@@ -84,11 +81,13 @@ struct Color {
   }
 
   /// @brief Subtract a color from this color with clamping.
+  ///
+  /// The alpha of this color is kept. Otherwise the difference of two opaque
+  /// colors would be invisible.
   constexpr Color& operator-=(const Color& rhs) {
     r = static_cast<uint8_t>(std::max(static_cast<int>(r) - rhs.r, 0));
     g = static_cast<uint8_t>(std::max(static_cast<int>(g) - rhs.g, 0));
     b = static_cast<uint8_t>(std::max(static_cast<int>(b) - rhs.b, 0));
-    a = static_cast<uint8_t>(std::max(static_cast<int>(a) - rhs.a, 0));
     return *this;
   }
 
@@ -115,6 +114,14 @@ struct Color {
   static const Color Magenta;
   static const Color Transparent;
   /// @}
+
+ private:
+  /// @brief Convert a component from [0, 1] to [0, 255] with rounding.
+  static constexpr uint8_t toByte(float value) {
+    // Written so that a value that is not a number fails the first test.
+    if (!(value > 0.0f)) return 0;
+    return static_cast<uint8_t>(std::min(value, 1.0f) * 255.0f + 0.5f);
+  }
 };
 
 inline constexpr Color Color::Black{0, 0, 0};
@@ -142,8 +149,8 @@ constexpr Color operator+(const Color& lhs, const Color& rhs) {
 /// @brief Subtract a color from another with clamping.
 ///
 /// @param lhs Color to subtract from.
-/// @param rhs Color to subtract.
-/// @return The clamped difference.
+/// @param rhs Color to subtract. Its alpha is ignored.
+/// @return The clamped difference, with the alpha of @p lhs.
 constexpr Color operator-(const Color& lhs, const Color& rhs) {
   Color result = lhs;
   result -= rhs;
