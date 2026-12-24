@@ -21,6 +21,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <limits>
+#include <type_traits>
 #include <utility>
 
 #include "mathkata/utilities.h"
@@ -51,11 +53,6 @@
 #endif                           // _MSC_VER
 
 /// @cond MATHKATA_INTERNAL
-/// The stride of a vector (e.g Vector<T, 3>) when cast as an array of floats.
-#define MATHKATA_VECTOR_STRIDE_FLOATS(vector) (sizeof(vector) / sizeof(float))
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
 /// This will unroll loops for matrices with <= 4 Cols
 #define MATHKATA_MAT_OPERATION(OP) MATHKATA_UNROLLED_LOOP(i, Cols, OP)
 /// @endcond
@@ -79,20 +76,6 @@
   }
 /// @endcond
 
-/// @cond MATHKATA_INTERNAL
-/// This macro will take the dot product for a row from data1 and a column from
-/// data2.
-#define MATHKATA_MATRIX_4X4_DOT(data1, data2, r)           \
-  ((data1)[r] * (data2)[0] + (data1)[(r) + 4] * (data2)[1] \
-   + (data1)[(r) + 8] * (data2)[2] + (data1)[(r) + 12] * (data2)[3])
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
-#define MATHKATA_MATRIX_3X3_DOT(data1, data2, r, size)          \
-  ((data1)[r] * (data2)[0] + (data1)[(r) + (size)] * (data2)[1] \
-   + (data1)[(r) + 2 * (size)] * (data2)[2])
-/// @endcond
-
 namespace mathkata {
 
 /// @brief Specifies the depth range convention for projection matrices.
@@ -100,7 +83,7 @@ namespace mathkata {
 /// OpenGL maps z to [-1, 1] (signed normalized device coordinates).
 /// DirectX maps z to [0, 1] (unsigned normalized device coordinates).
 enum class DepthRange {
-  kOpenGL,  ///< z maps to [-1, 1] (OpenGL / Vulkan with VK_KHR_maintenance1)
+  kOpenGL,  ///< z maps to [-1, 1] (OpenGL default)
   kDirectX  ///< z maps to [0, 1] (DirectX / Metal / Vulkan default)
 };
 
@@ -119,7 +102,7 @@ template <class T, int Rows, int Cols = Rows>
 class Matrix;
 template <class T, int Rows, int Cols>
 constexpr Matrix<T, Rows, Cols> identityHelper();
-template <bool check_invertible, class T, int Rows, int Cols>
+template <class T, int Rows, int Cols>
 inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
                           Matrix<T, Rows, Cols>* const inverse, T det_thresh);
 template <class T, int size1, int size2, int size3>
@@ -145,7 +128,8 @@ static inline bool unProjectHelper(const Vector<T, 3>& window_coord,
                                    const Matrix<T, 4, 4>& model_view,
                                    const Matrix<T, 4, 4>& projection,
                                    const T window_width, const T window_height,
-                                   Vector<T, 3>& result);
+                                   Vector<T, 3>& result,
+                                   DepthRange depth_range);
 
 template <typename T, int Rows, int Cols, typename CompatibleT>
 static inline Matrix<T, Rows, Cols> fromTypeHelper(
@@ -158,11 +142,11 @@ static inline CompatibleT toTypeHelper(const Matrix<T, Rows, Cols>& m);
 template <class T>
 class Constants {
  public:
-  /// @brief Default determinant threshold used to detect non-invertible matrix.
+  /// @brief A fixed determinant threshold to detect non-invertible matrix.
   ///
-  /// @note The determinant grows proportional to the cube of the matrix scale,
-  /// so this effectively limits the uniform scale of an invertible matrix to
-  /// t^(1/3).
+  /// @note This is only used when passed to inverseWithDeterminantCheck(). The
+  /// determinant grows with the matrix scale raised to the number of
+  /// dimensions, so it also rejects invertible matrices with a small scale.
   ///
   /// @returns Minimum absolute value of the determinant of an invertible
   /// <code>float</code> Matrix.
@@ -180,7 +164,6 @@ class Constants {
 template <>
 class Constants<float> {
  public:
-  /// Effective uniform scale limit: ~(1/215)^3
   static float getDeterminantThreshold() { return 1e-7f; }
 };
 
@@ -188,7 +171,6 @@ class Constants<float> {
 template <>
 class Constants<double> {
  public:
-  /// Effective uniform scale limit: ~(1/100000)^3
   static double getDeterminantThreshold() { return 1e-15; }
 };
 
@@ -250,10 +232,7 @@ class Matrix {
   /// @brief Construct a Matrix from another Matrix copying each element.
   ////
   /// @param m Matrix that the data will be copied from.
-  constexpr Matrix(const Matrix<T, Rows, Cols>& m)
-      : Matrix(UninitializedTag{}) {
-    MATHKATA_MAT_OPERATION(data_[i] = m.data_[i]);
-  }
+  constexpr Matrix(const Matrix<T, Rows, Cols>& m) = default;
 
   constexpr Matrix<T, Rows, Cols>& operator=(const Matrix<T, Rows, Cols>& m) =
       default;
@@ -378,7 +357,8 @@ class Matrix {
   /// @brief Create a Matrix from the first row * column elements of an array.
   ///
   /// @param a Array of values that the matrix will be iniitlized to.
-  explicit constexpr Matrix(const T* const a) : Matrix(UninitializedTag{}) {
+  template <internal::PointerTo<T> P>
+  explicit constexpr Matrix(P a) : Matrix(UninitializedTag{}) {
     MATHKATA_MAT_OPERATION((data_[i] = Vector<T, Rows>(&a[i * Rows])));
   }
 
@@ -386,8 +366,8 @@ class Matrix {
   /// vectors.
   ///
   /// @param vectors Array of "Cols", "Rows" element packed vectors.
-  explicit constexpr Matrix(const VectorPacked<T, Rows>* const vectors)
-      : Matrix(UninitializedTag{}) {
+  template <internal::PointerTo<VectorPacked<T, Rows>> P>
+  explicit constexpr Matrix(P vectors) : Matrix(UninitializedTag{}) {
     MATHKATA_MAT_OPERATION((data_[i] = Vector<T, Rows>(vectors[i])));
   }
 
@@ -536,7 +516,12 @@ class Matrix {
   /// @param s Scalar to divide this Matrix by. Must be non-zero.
   /// @return Matrix containing the result.
   constexpr Matrix<T, Rows, Cols> operator/(T s) const {
-    return (*this) * (T(1) / s);
+    if constexpr (std::is_floating_point_v<T>) {
+      return (*this) * (T(1) / s);
+    } else {
+      // 1 / s truncates to zero for integers.
+      MATHKATA_MAT_OPERATOR(data_[i] / s);
+    }
   }
 
   /// @brief multiply this Matrix with another Matrix.
@@ -601,9 +586,7 @@ class Matrix {
   ///
   /// @param s Scalar to divide this Matrix by. Must be non-zero.
   /// @return Reference to this class.
-  constexpr Matrix<T, Rows, Cols>& operator/=(T s) {
-    return (*this) *= (T(1) / s);
-  }
+  constexpr Matrix<T, Rows, Cols>& operator/=(T s) { return *this = *this / s; }
 
   /// @brief multiply this Matrix with another Matrix (in-place).
   ///
@@ -626,38 +609,75 @@ class Matrix {
   ///
   /// This calculates the inverse Matrix such that
   /// <code>m * m.inverse()</code> is the identity.
-  /// @pre The matrix must be invertible (non-zero determinant). In debug
-  ///      builds, an assertion failure is triggered for singular matrices.
-  ///      Use inverseWithDeterminantCheck() when invertibility is uncertain.
-  /// @return Matrix containing the result.
+  /// @pre The matrix must be invertible. In debug builds, an assertion failure
+  ///      is triggered for singular matrices. Use inverseWithDeterminantCheck()
+  ///      when invertibility is uncertain.
+  /// @return Matrix containing the result. If the matrix is singular and
+  ///      assertions are disabled, every element is NaN.
   inline Matrix<T, Rows, Cols> inverse() const {
     auto inverse = Matrix<T, Rows, Cols>::uninitialized();
-    bool invertible = inverseHelper<true>(
-        *this, &inverse, Constants<T>::getDeterminantThreshold());
-    assert(invertible);
-    (void)invertible;
+    if (!inverseWithDeterminantCheck(&inverse)) {
+      assert(false && "Matrix is not invertible");
+      return Matrix<T, Rows, Cols>(std::numeric_limits<T>::quiet_NaN());
+    }
     return inverse;
   }
 
-  /// @brief Calculate the inverse of this Matrix.
+  /// @brief Calculate the inverse of this Matrix, reporting whether it exists.
   ///
-  /// This calculates the inverse Matrix such that
-  /// <code>m * m.inverse()</code> is the identity.
-  /// By contrast to inverse() this returns whether the matrix is invertible.
+  /// The matrix is treated as singular when its determinant is no larger than
+  /// the rounding error made while computing it. That test is relative to the
+  /// elements, so scaling a matrix does not change whether it is invertible.
   ///
-  /// The invertible check simply compares the calculated determinant with
-  /// Constants<T>::getDeterminantThreshold() to roughly determine whether the
-  /// matrix is invertible.  This simple check works in common cases but will
-  /// fail for corner cases where the matrix is a combination of huge and tiny
-  /// values that can't be accurately represented by the floating point
-  /// datatype T.  More extensive checks (relative to the input values) are
-  /// possible but <b>far</b> more expensive, complicated and difficult to
-  /// test.
+  /// @param inverse Receives the inverse; not written if there is none.
   /// @return Whether the matrix is invertible.
   inline bool inverseWithDeterminantCheck(
-      Matrix<T, Rows, Cols>* const inverse,
-      T det_thresh = Constants<T>::getDeterminantThreshold()) const {
-    return inverseHelper<true>(*this, inverse, det_thresh);
+      Matrix<T, Rows, Cols>* const inverse) const {
+    return inverseHelper(*this, inverse, T(0));
+  }
+
+  /// @brief Calculate the inverse of this Matrix, treating a determinant
+  ///        smaller than a fixed threshold as singular.
+  ///
+  /// @note The determinant grows with the matrix scale raised to the number of
+  /// dimensions, so a fixed threshold also rejects matrices that are merely
+  /// small. Prefer the overload without a threshold.
+  ///
+  /// @param inverse Receives the inverse; not written if there is none.
+  /// @param det_thresh Minimum absolute value of the determinant.
+  /// @return Whether the matrix is invertible.
+  inline bool inverseWithDeterminantCheck(Matrix<T, Rows, Cols>* const inverse,
+                                          T det_thresh) const {
+    return inverseHelper(*this, inverse, det_thresh);
+  }
+
+  /// @brief Calculate the determinant of this Matrix.
+  ///
+  /// Only available for square matrices of up to 4 rows.
+  constexpr T determinant() const {
+    static_assert(Rows == Cols, "Only square matrices have a determinant.");
+    static_assert(Rows <= 4, "determinant() supports up to 4x4 matrices.");
+    const Matrix<T, Rows, Cols>& m = *this;
+    if constexpr (Rows == 1) {
+      return m(0, 0);
+    } else if constexpr (Rows == 2) {
+      return m(0, 0) * m(1, 1) - m(0, 1) * m(1, 0);
+    } else if constexpr (Rows == 3) {
+      return m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1))
+             - m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0))
+             + m(0, 2) * (m(1, 0) * m(2, 1) - m(1, 1) * m(2, 0));
+    } else {
+      // Pair the 2x2 determinants of the top rows with those of the bottom.
+      const auto top = [&m](int a, int b) {
+        return m(0, a) * m(1, b) - m(0, b) * m(1, a);
+      };
+      const auto bottom = [&m](int a, int b) {
+        return m(2, a) * m(3, b) - m(2, b) * m(3, a);
+      };
+      return top(0, 1) * bottom(2, 3) - top(0, 2) * bottom(1, 3)
+             + top(0, 3) * bottom(1, 2) + top(1, 2) * bottom(0, 3)
+             - top(1, 3) * bottom(0, 2) + top(2, 3) * bottom(0, 1);
+    }
   }
 
   /// @brief Calculate the transpose of this Matrix.
@@ -921,6 +941,94 @@ class Matrix {
     return perspectiveHelper<T, H>(fovy, aspect, znear, zfar, depth_range);
   }
 
+  /// @brief Create a 4x4 perspective Matrix whose view need not be centered.
+  ///
+  /// This is for stereo views, portals and tiled rendering.
+  ///
+  /// @tparam H Coordinate system handedness.
+  /// @param left Left edge of the view on the near plane.
+  /// @param right Right edge of the view on the near plane.
+  /// @param bottom Bottom edge of the view on the near plane.
+  /// @param top Top edge of the view on the near plane.
+  /// @param znear Near plane location.
+  /// @param zfar Far plane location.
+  /// @param depth_range The range that z maps to.
+  /// @return 4x4 perspective Matrix.
+  template <Handedness H = Handedness::kRightHanded>
+  static inline Matrix<T, 4, 4> perspectiveOffCenter(
+      T left, T right, T bottom, T top, T znear, T zfar,
+      DepthRange depth_range = DepthRange::kOpenGL) {
+    const T handedness = static_cast<T>(H);
+    // The depth terms do not depend on the shape of the view.
+    Matrix<T, 4, 4> m =
+        perspectiveHelper<T, H>(T(1), T(1), znear, zfar, depth_range);
+    m(0, 0) = T(2) * znear / (right - left);
+    m(1, 1) = T(2) * znear / (top - bottom);
+    m(0, 2) = handedness * (right + left) / (right - left);
+    m(1, 2) = handedness * (top + bottom) / (top - bottom);
+    return m;
+  }
+
+  /// @brief Create a 4x4 perspective Matrix without a far plane.
+  ///
+  /// @tparam H Coordinate system handedness.
+  /// @param fovy Field of view.
+  /// @param aspect Aspect ratio.
+  /// @param znear Near plane location.
+  /// @param depth_range The range that z maps to.
+  /// @return 4x4 perspective Matrix.
+  template <Handedness H = Handedness::kRightHanded>
+  static inline Matrix<T, 4, 4> perspectiveInfinite(
+      T fovy, T aspect, T znear, DepthRange depth_range = DepthRange::kOpenGL) {
+    Matrix<T, 4, 4> m =
+        perspectiveHelper<T, H>(fovy, aspect, znear, T(2) * znear, depth_range);
+    m(2, 2) = -static_cast<T>(H);
+    m(2, 3) = depth_range == DepthRange::kOpenGL ? T(-2) * znear : -znear;
+    return m;
+  }
+
+  /// @brief Create a 4x4 perspective Matrix with reversed depth.
+  ///
+  /// z maps to 1 at the near plane and 0 at the far plane, which spreads the
+  /// precision of a floating-point depth buffer much more evenly. Use it with
+  /// a depth range of [0, 1], clear depth to 0 and keep the greater depth.
+  ///
+  /// @note Frustum::fromViewProjection() accepts this with
+  /// DepthRange::kDirectX, but its near and far planes are swapped.
+  ///
+  /// @tparam H Coordinate system handedness.
+  /// @param fovy Field of view.
+  /// @param aspect Aspect ratio.
+  /// @param znear Near plane location.
+  /// @param zfar Far plane location.
+  /// @return 4x4 perspective Matrix.
+  template <Handedness H = Handedness::kRightHanded>
+  static inline Matrix<T, 4, 4> perspectiveReverseZ(T fovy, T aspect, T znear,
+                                                    T zfar) {
+    return perspectiveHelper<T, H>(fovy, aspect, zfar, znear,
+                                   DepthRange::kDirectX);
+  }
+
+  /// @brief Create a 4x4 perspective Matrix with reversed depth and no far
+  /// plane.
+  ///
+  /// See perspectiveReverseZ(). z approaches 0 with distance.
+  ///
+  /// @tparam H Coordinate system handedness.
+  /// @param fovy Field of view.
+  /// @param aspect Aspect ratio.
+  /// @param znear Near plane location.
+  /// @return 4x4 perspective Matrix.
+  template <Handedness H = Handedness::kRightHanded>
+  static inline Matrix<T, 4, 4> perspectiveInfiniteReverseZ(T fovy, T aspect,
+                                                            T znear) {
+    Matrix<T, 4, 4> m = perspectiveHelper<T, H>(
+        fovy, aspect, znear, T(2) * znear, DepthRange::kDirectX);
+    m(2, 2) = T(0);
+    m(2, 3) = znear;
+    return m;
+  }
+
   /// @brief Create a 4x4 orthographic Matrix.
   ///
   /// @tparam H Coordinate system handedness
@@ -970,6 +1078,39 @@ class Matrix {
     return transformHelper(position, rotation, scale);
   }
 
+  /// @brief Get the window coordinate of a 3D position in object space.
+  ///
+  /// This is the inverse of unProject().
+  ///
+  /// @param object_coord The position in object space.
+  /// @param model_view The Model View matrix.
+  /// @param projection The projection matrix.
+  /// @param window_width Width of the window.
+  /// @param window_height Height of the window.
+  /// @param result Output: the window coordinate, with a z of 0 on the near
+  /// plane and 1 on the far plane. Not written on failure.
+  /// @param depth_range The DepthRange that projection was created with.
+  /// @return Whether the position is in front of the camera. It can still be
+  /// outside of the window.
+  static inline bool project(const Vector<T, 3>& object_coord,
+                             const Matrix<T, 4, 4>& model_view,
+                             const Matrix<T, 4, 4>& projection,
+                             const T window_width, const T window_height,
+                             Vector<T, 3>* result,
+                             DepthRange depth_range = DepthRange::kOpenGL) {
+    const Vector<T, 4> clip =
+        projection * (model_view * Vector<T, 4>(object_coord, T(1)));
+    if (!(clip.w > T(0))) {
+      return false;
+    }
+    const Vector<T, 3> ndc = clip.xyz() / clip.w;
+    *result = Vector<T, 3>(
+        (ndc.x + T(1)) * window_width / T(2),
+        (ndc.y + T(1)) * window_height / T(2),
+        depth_range == DepthRange::kOpenGL ? (ndc.z + T(1)) / T(2) : ndc.z);
+    return true;
+  }
+
   /// @brief Get the 3D position in object space from a window coordinate.
   ///
   /// @param window_coord The window coordinate. The z value is for depth.
@@ -981,6 +1122,7 @@ class Matrix {
   /// @param window_width Width of the window.
   /// @param window_height Height of the window.
   /// @param result Output: the mapped 3D position in object space.
+  /// @param depth_range The DepthRange that projection was created with.
   /// @return Whether the unprojection succeeded. This can fail if the
   /// model-view-projection matrix is singular (not invertible), or if
   /// the homogeneous coordinate w is zero, or if the window_coord z
@@ -989,9 +1131,10 @@ class Matrix {
                                const Matrix<T, 4, 4>& model_view,
                                const Matrix<T, 4, 4>& projection,
                                const T window_width, const T window_height,
-                               Vector<T, 3>* result) {
+                               Vector<T, 3>* result,
+                               DepthRange depth_range = DepthRange::kOpenGL) {
     return unProjectHelper(window_coord, model_view, projection, window_width,
-                           window_height, *result);
+                           window_height, *result, depth_range);
   }
 
   /// @brief multiply a Vector by a Matrix.
@@ -1083,16 +1226,15 @@ constexpr bool operator==(const Matrix<T, Rows, Cols>& lhs,
 /// @tparam Cols Number of Cols in the matrix.
 ///
 /// @related mathkata::Matrix
-template <class T, int Rows, int Cols>
-constexpr Matrix<T, Rows, Cols> operator*(T s, const Matrix<T, Cols, Rows>& m) {
-  return m * s;
+template <class T, int Rows, int Cols, internal::ScalarFor<T> S>
+constexpr Matrix<T, Rows, Cols> operator*(S s, const Matrix<T, Rows, Cols>& m) {
+  return m * static_cast<T>(s);
 }
 
 /// @brief multiply a Matrix by a Vector.
 ///
 /// @note Template specialized versions are implemented for 2x2, 3x3, and 4x4
-/// matrices to increase performance.  The 3x3 float is also specialized
-/// to supported padded the 3-dimensional Vector in SIMD build configurations.
+/// matrices to increase performance.
 ///
 /// @param m Matrix to multiply.
 /// @param v Vector to multiply.
@@ -1125,24 +1267,9 @@ constexpr Vector<T, 2> operator*(const Matrix<T, 2, 2>& m,
 template <class T>
 constexpr Vector<T, 3> operator*(const Matrix<T, 3, 3>& m,
                                  const Vector<T, 3>& v) {
-  return Vector<T, 3>(
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 0, 3),
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 1, 3),
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 2, 3));
-}
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
-template <>
-inline Vector<float, 3> operator*(const Matrix<float, 3, 3>& m,
-                                  const Vector<float, 3>& v) {
-  return Vector<float, 3>(
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 0,
-                              MATHKATA_VECTOR_STRIDE_FLOATS(v)),
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 1,
-                              MATHKATA_VECTOR_STRIDE_FLOATS(v)),
-      MATHKATA_MATRIX_3X3_DOT(&m.getColumn(0).data_[0], v, 2,
-                              MATHKATA_VECTOR_STRIDE_FLOATS(v)));
+  return Vector<T, 3>(m(0, 0) * v[0] + m(0, 1) * v[1] + m(0, 2) * v[2],
+                      m(1, 0) * v[0] + m(1, 1) * v[1] + m(1, 2) * v[2],
+                      m(2, 0) * v[0] + m(2, 1) * v[1] + m(2, 2) * v[2]);
 }
 /// @endcond
 
@@ -1150,10 +1277,11 @@ inline Vector<float, 3> operator*(const Matrix<float, 3, 3>& m,
 template <class T>
 constexpr Vector<T, 4> operator*(const Matrix<T, 4, 4>& m,
                                  const Vector<T, 4>& v) {
-  return Vector<T, 4>(MATHKATA_MATRIX_4X4_DOT(&m.getColumn(0).data_[0], v, 0),
-                      MATHKATA_MATRIX_4X4_DOT(&m.getColumn(0).data_[0], v, 1),
-                      MATHKATA_MATRIX_4X4_DOT(&m.getColumn(0).data_[0], v, 2),
-                      MATHKATA_MATRIX_4X4_DOT(&m.getColumn(0).data_[0], v, 3));
+  return Vector<T, 4>(
+      m(0, 0) * v[0] + m(0, 1) * v[1] + m(0, 2) * v[2] + m(0, 3) * v[3],
+      m(1, 0) * v[0] + m(1, 1) * v[1] + m(1, 2) * v[2] + m(1, 3) * v[3],
+      m(2, 0) * v[0] + m(2, 1) * v[1] + m(2, 2) * v[2] + m(2, 3) * v[3],
+      m(3, 0) * v[0] + m(3, 1) * v[1] + m(3, 2) * v[2] + m(3, 3) * v[3]);
 }
 /// @endcond
 
@@ -1355,9 +1483,6 @@ constexpr Matrix<T, R1, C2> multiply(const Matrix<T, R1, C1>& m1,
 /// @cond MATHKATA_INTERNAL
 /// @brief Compute the identity matrix.
 ///
-/// @note There are template specializations for 2x2, 3x3, and 4x4 matrices to
-/// increase performance.
-///
 /// @return identity Matrix.
 /// @tparam T Type of each element in the returned Matrix.
 /// @tparam Rows Number of Rows in the returned Matrix.
@@ -1368,27 +1493,6 @@ constexpr Matrix<T, Rows, Cols> identityHelper() {
   int min_d = Rows < Cols ? Rows : Cols;
   for (int i = 0; i < min_d; ++i) return_matrix(i, i) = T(1);
   return return_matrix;
-}
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
-template <class T>
-constexpr Matrix<T, 2, 2> identityHelper() {
-  return Matrix<T, 2, 2>(1, 0, 0, 1);
-}
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
-template <class T>
-constexpr Matrix<T, 3, 3> identityHelper() {
-  return Matrix<T, 3, 3>(1, 0, 0, 0, 1, 0, 0, 0, 1);
-}
-/// @endcond
-
-/// @cond MATHKATA_INTERNAL
-template <class T>
-constexpr Matrix<T, 4, 4> identityHelper() {
-  return Matrix<T, 4, 4>(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 }
 /// @endcond
 
@@ -1444,15 +1548,36 @@ static constexpr Matrix<T, 4, 4> outerProductHelper(const Vector<T, 4>& v1,
 /// @endcond
 
 /// @cond MATHKATA_INTERNAL
+/// @brief Whether a determinant is indistinguishable from zero.
+///
+/// @param determinant The computed determinant.
+/// @param magnitude The same sum of products as the determinant, but with the
+///        absolute value of every term. Rounding error is proportional to it.
+/// @return true if the determinant is zero, not a number, or all rounding
+///         error.
+template <class T>
+inline bool isSingularHelper(T determinant, T magnitude) {
+  // The error bound for these few operations is a small multiple of epsilon.
+  const T error = T(8) * std::numeric_limits<T>::epsilon() * magnitude;
+  const T size = determinant < T(0) ? -determinant : determinant;
+  return determinant == T(0) || !(size > error);
+}
+
+/// @brief Absolute value that also accepts integers.
+template <class T>
+constexpr T absHelper(T value) {
+  return value < T(0) ? -value : value;
+}
+/// @endcond
+
+/// @cond MATHKATA_INTERNAL
 /// @brief Compute the inverse of a matrix.
 ///
 /// There is template specialization  for 2x2, 3x3, and 4x4 matrices to
 /// increase performance. inverse is not implemented for dense matrices that
-/// are not of size 2x2, 3x3, and 4x4.  If check_invertible is true the
-/// determinate of the matrix is compared with
-/// Constants<T>::getDeterminantThreshold() to roughly determine whether the
-/// Matrix is invertible.
-template <bool check_invertible, class T, int Rows, int Cols>
+/// are not of size 2x2, 3x3, and 4x4.  The matrix is reported as singular if
+/// isSingularHelper() says so or its determinant is below det_thresh.
+template <class T, int Rows, int Cols>
 inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
                           Matrix<T, Rows, Cols>* const inverse, T det_thresh) {
   static_assert(sizeof(T) == 0,
@@ -1466,31 +1591,44 @@ inline bool inverseHelper(const Matrix<T, Rows, Cols>& m,
 /// @endcond
 
 /// @cond MATHKATA_INTERNAL
-template <bool check_invertible, class T>
+template <class T>
 inline bool inverseHelper(const Matrix<T, 2, 2>& m,
                           Matrix<T, 2, 2>* const inverse, T det_thresh) {
-  T determinant = m[0] * m[3] - m[1] * m[2];
-  if (check_invertible && fabs(determinant) < det_thresh) {
+  const T determinant = m[0] * m[3] - m[1] * m[2];
+  if (isSingularHelper(determinant,
+                       absHelper(m[0] * m[3]) + absHelper(m[1] * m[2]))
+      || absHelper(determinant) < det_thresh) {
     return false;
   }
-  T inverseDeterminant = T(1) / determinant;
-  (*inverse)[0] = inverseDeterminant * m[3];
-  (*inverse)[1] = -inverseDeterminant * m[1];
-  (*inverse)[2] = -inverseDeterminant * m[2];
-  (*inverse)[3] = inverseDeterminant * m[0];
+  *inverse = Matrix<T, 2, 2>(m[3], -m[1], -m[2], m[0]) / determinant;
   return true;
 }
 /// @endcond
 
 /// @cond MATHKATA_INTERNAL
-template <bool check_invertible, class T>
-inline bool inverseHelper(const Matrix<T, 3, 3>& m,
-                          Matrix<T, 3, 3>* const inverse, T det_thresh) {
+/// @brief Invert a 3x3 matrix whose elements may carry rounding error.
+///
+/// @param m Matrix to invert.
+/// @param magnitude Matrix of the magnitudes that went into each element of m,
+///        which is |m| when m is exact.
+/// @param inverse Receives the inverse; not written if there is none.
+/// @param det_thresh Minimum absolute value of the determinant.
+/// @return Whether the matrix is invertible.
+template <class T>
+inline bool inverse3x3Helper(const Matrix<T, 3, 3>& m,
+                             const Matrix<T, 3, 3>& magnitude,
+                             Matrix<T, 3, 3>* const inverse, T det_thresh) {
   // Find determinant of matrix.
-  T sub11 = m[4] * m[8] - m[5] * m[7], sub12 = -m[1] * m[8] + m[2] * m[7],
-    sub13 = m[1] * m[5] - m[2] * m[4];
-  T determinant = m[0] * sub11 + m[3] * sub12 + m[6] * sub13;
-  if (check_invertible && fabs(determinant) < det_thresh) {
+  const T sub11 = m[4] * m[8] - m[5] * m[7];
+  const T sub12 = -m[1] * m[8] + m[2] * m[7];
+  const T sub13 = m[1] * m[5] - m[2] * m[4];
+  const T determinant = m[0] * sub11 + m[3] * sub12 + m[6] * sub13;
+  const Matrix<T, 3, 3>& a = magnitude;
+  const T determinant_magnitude = a[0] * (a[4] * a[8] + a[5] * a[7])
+                                  + a[3] * (a[1] * a[8] + a[2] * a[7])
+                                  + a[6] * (a[1] * a[5] + a[2] * a[4]);
+  if (isSingularHelper(determinant, determinant_magnitude)
+      || absHelper(determinant) < det_thresh) {
     return false;
   }
   // Find determinants of 2x2 submatrices for the elements of the inverse.
@@ -1498,15 +1636,24 @@ inline bool inverseHelper(const Matrix<T, 3, 3>& m,
       sub11, sub12, sub13, m[6] * m[5] - m[3] * m[8], m[0] * m[8] - m[6] * m[2],
       m[3] * m[2] - m[0] * m[5], m[3] * m[7] - m[6] * m[4],
       m[6] * m[1] - m[0] * m[7], m[0] * m[4] - m[3] * m[1]);
-  *(inverse) *= T(1) / determinant;
+  *inverse /= determinant;
   return true;
+}
+
+template <class T>
+inline bool inverseHelper(const Matrix<T, 3, 3>& m,
+                          Matrix<T, 3, 3>* const inverse, T det_thresh) {
+  auto magnitude = Matrix<T, 3, 3>::uninitialized();
+  for (int i = 0; i < 9; ++i) magnitude[i] = absHelper(m[i]);
+  return inverse3x3Helper(m, magnitude, inverse, det_thresh);
 }
 /// @endcond
 
 /// @cond MATHKATA_INTERNAL
 template <class T>
 inline int findLargestPivotElem(const Matrix<T, 4, 4>& m) {
-  Vector<T, 4> fabs_column(fabs(m[0]), fabs(m[1]), fabs(m[2]), fabs(m[3]));
+  Vector<T, 4> fabs_column(absHelper(m[0]), absHelper(m[1]), absHelper(m[2]),
+                           absHelper(m[3]));
   if (fabs_column[0] > fabs_column[1]) {
     if (fabs_column[0] > fabs_column[2]) {
       if (fabs_column[0] > fabs_column[3]) {
@@ -1534,7 +1681,7 @@ inline int findLargestPivotElem(const Matrix<T, 4, 4>& m) {
 /// @endcond
 
 /// @cond MATHKATA_INTERNAL
-template <bool check_invertible, class T>
+template <class T>
 bool inverseHelper(const Matrix<T, 4, 4>& m, Matrix<T, 4, 4>* const inverse,
                    T det_thresh) {
   // This will find the pivot element.
@@ -1566,17 +1713,24 @@ bool inverseHelper(const Matrix<T, 4, 4>& m, Matrix<T, 4, 4>* const inverse,
         Matrix<T, 3>(m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]);
   }
   T pivot_value = m[pivot_elem];
-  if (check_invertible
-      && fabs(pivot_value) < Constants<T>::getDeterminantThreshold()) {
+  if (pivot_value == T(0)) {
     return false;
   }
   // This will compute the inverse using the row, column, and 3x3 submatrix.
   T inv = T(-1) / pivot_value;
   row *= inv;
-  matrix += Matrix<T, 3>::outerProduct(column, row);
+  const Matrix<T, 3> update = Matrix<T, 3>::outerProduct(column, row);
+  // Adding the update can cancel, leaving rounding error the size of the terms
+  // rather than of the sum, so the singularity test needs the terms.
+  auto magnitude = Matrix<T, 3>::uninitialized();
+  for (int i = 0; i < 9; ++i) {
+    magnitude[i] = absHelper(matrix[i]) + absHelper(update[i]);
+  }
+  matrix += update;
   auto mat_inverse = Matrix<T, 3>::uninitialized();
-  if (!inverseHelper<check_invertible>(matrix, &mat_inverse, det_thresh)
-      && check_invertible) {
+  // The determinant of m is the pivot times that of the 3x3 matrix.
+  if (!inverse3x3Helper(matrix, magnitude, &mat_inverse,
+                        det_thresh / absHelper(pivot_value))) {
     return false;
   }
   Vector<T, 3> col_inverse = mat_inverse * (column * inv);
@@ -1746,7 +1900,8 @@ static inline bool unProjectHelper(const Vector<T, 3>& window_coord,
                                    const Matrix<T, 4, 4>& model_view,
                                    const Matrix<T, 4, 4>& projection,
                                    const T window_width, const T window_height,
-                                   Vector<T, 3>& result) {
+                                   Vector<T, 3>& result,
+                                   DepthRange depth_range) {
   if (window_coord.z < static_cast<T>(0)
       || window_coord.z > static_cast<T>(1)) {
     // window_coord.z should be with in [0, 1]
@@ -1764,7 +1919,9 @@ static inline bool unProjectHelper(const Vector<T, 3>& window_coord,
           + static_cast<T>(1),
       static_cast<T>(2) * (window_coord.y - window_height) / window_height
           + static_cast<T>(1),
-      static_cast<T>(2) * window_coord.z - static_cast<T>(1),
+      depth_range == DepthRange::kOpenGL
+          ? static_cast<T>(2) * window_coord.z - static_cast<T>(1)
+          : window_coord.z,
       static_cast<T>(1));
 
   Vector<T, 4> multiply = matrix * standardized;
@@ -1807,6 +1964,33 @@ static inline CompatibleT toTypeHelper(const Matrix<T, Rows, Cols>& m) {
   return compatible;
 }
 /// @endcond
+
+/// @brief Whether each pair of elements differs by no more than a tolerance.
+template <class T, int Rows, int Cols>
+constexpr bool approxEqual(const Matrix<T, Rows, Cols>& a,
+                           const Matrix<T, Rows, Cols>& b,
+                           std::type_identity_t<T> tolerance) {
+  for (int i = 0; i < Cols; ++i) {
+    if (!approxEqual(a.getColumn(i), b.getColumn(i), tolerance)) return false;
+  }
+  return true;
+}
+
+/// @brief Calculate the matrix that transforms surface normals.
+///
+/// Normals have to stay perpendicular to a surface, so they do not transform
+/// like directions when the scale is not uniform. Normalize the results.
+///
+/// @pre The upper-left 3x3 of m must be invertible.
+/// @param m Matrix that transforms the surface.
+/// @return Inverse transpose of the upper-left 3x3 of m.
+template <class T>
+inline Matrix<T, 3> normalMatrix(const Matrix<T, 4>& m) {
+  return Matrix<T, 3>(m(0, 0), m(1, 0), m(2, 0), m(0, 1), m(1, 1), m(2, 1),
+                      m(0, 2), m(1, 2), m(2, 2))
+      .inverse()
+      .transpose();
+}
 
 /// @typedef AffineTransform
 ///

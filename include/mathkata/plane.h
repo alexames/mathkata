@@ -42,7 +42,8 @@ struct Plane {
   /// @brief Create a Plane without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Plane(UninitializedTag tag) : normal(Vector<T, 3>::uninitialized()) {
+  explicit constexpr Plane(UninitializedTag tag)
+      : normal(Vector<T, 3>::uninitialized()) {
     static_cast<void>(tag);
   }
 
@@ -58,7 +59,7 @@ struct Plane {
   /// first would be a wasted store.
   ///
   /// @return A Plane with indeterminate members.
-  static inline Plane<T> uninitialized() {
+  static constexpr Plane<T> uninitialized() {
     return Plane<T>(UninitializedTag{});
   }
 

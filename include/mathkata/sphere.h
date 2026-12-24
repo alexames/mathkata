@@ -53,7 +53,7 @@ struct Sphere {
   /// @brief Create a Sphere without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Sphere(UninitializedTag tag)
+  explicit constexpr Sphere(UninitializedTag tag)
       : center(Vector<T, N>::uninitialized()) {
     static_cast<void>(tag);
   }
@@ -70,7 +70,7 @@ struct Sphere {
   /// first would be a wasted store.
   ///
   /// @return A Sphere with indeterminate members.
-  static inline Sphere<T, N> uninitialized() {
+  static constexpr Sphere<T, N> uninitialized() {
     return Sphere<T, N>(UninitializedTag{});
   }
 
@@ -107,6 +107,20 @@ struct Sphere {
     T sum_radii = radius + other.radius;
     return Vector<T, N>::distanceSquared(center, other.center)
            <= sum_radii * sum_radii;
+  }
+
+  /// @brief Calculate the smallest sphere that contains this one and another.
+  ///
+  /// @param other The sphere to merge with.
+  /// @return The bounding sphere of both.
+  inline Sphere<T, N> merge(const Sphere<T, N>& other) const {
+    if (contains(other)) return *this;
+    if (other.contains(*this)) return other;
+    const Vector<T, N> offset = other.center - center;
+    const T distance = offset.length();
+    const T merged_radius = (distance + radius + other.radius) / T(2);
+    return Sphere<T, N>(center + offset * ((merged_radius - radius) / distance),
+                        merged_radius);
   }
 
   /// @brief Calculate the area of a 2D circle (N=2).

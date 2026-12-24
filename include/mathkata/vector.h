@@ -18,7 +18,12 @@
 #define MATHKATA_VECTOR_H_
 
 #include <cmath>
+#include <concepts>
+#include <cstddef>
 #include <cstring>
+#include <functional>
+#include <limits>
+#include <type_traits>
 
 #include "mathkata/utilities.h"
 
@@ -66,6 +71,24 @@ template <class T, int Dims>
 class Vector;
 
 /// @cond MATHKATA_INTERNAL
+namespace internal {
+
+/// A pointer usable as an array of T. Constraining on this, instead of taking
+/// a `const T*`, stops a literal 0 from being read as a null pointer.
+template <class P, class T>
+concept PointerTo = std::is_pointer_v<P> && std::convertible_to<P, const T*>;
+
+/// A scalar that may be combined with elements of type T. Mixing in a
+/// floating-point value is rejected for integer elements, because converting
+/// it to T would silently drop the fraction.
+template <class S, class T>
+concept ScalarFor =
+    std::is_same_v<S, T>
+    || (std::is_arithmetic_v<S> && std::is_arithmetic_v<T>
+        && (std::is_floating_point_v<T> || std::is_integral_v<S>));
+
+}  // namespace internal
+
 template <class T, int Dims>
 static constexpr T dotProductHelper(const Vector<T, Dims>& v1,
                                     const Vector<T, Dims>& v2);
@@ -114,7 +137,7 @@ static inline CompatibleT toTypeHelper(const Vector<T, Dims>& v);
 /// <p>
 /// To initialize a vector from a packed vector:<br>
 /// <blockquote><code><pre>
-/// VectorPacked<float, 3> packed = { 3, 2, 1 };
+/// VectorPacked<float, 3> packed = { 3.0f, 2.0f, 1.0f };
 /// Vector<float, 3> vector(packed);
 /// </pre></code></blockquote>
 ///
@@ -130,7 +153,9 @@ struct VectorPacked {
   /// @brief Create a VectorPacked without assigning the elements.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit VectorPacked(UninitializedTag tag) { static_cast<void>(tag); }
+  explicit constexpr VectorPacked(UninitializedTag tag) {
+    static_cast<void>(tag);
+  }
 
  public:
   /// @brief Deleted; give the elements, or call uninitialized() to skip
@@ -144,7 +169,7 @@ struct VectorPacked {
   /// first would be a wasted store.
   ///
   /// @return A VectorPacked with indeterminate elements.
-  static inline VectorPacked<T, Dims> uninitialized() {
+  static constexpr VectorPacked<T, Dims> uninitialized() {
     return VectorPacked<T, Dims>(UninitializedTag{});
   }
 
@@ -152,14 +177,25 @@ struct VectorPacked {
   ///
   /// Both VectorPacked and Vector must have the same number of dimensions.
   /// @param vector Vector to create the VectorPacked from.
-  explicit VectorPacked(const Vector<T, Dims>& vector) { vector.pack(this); }
+  constexpr VectorPacked(const Vector<T, Dims>& vector)
+      : VectorPacked(UninitializedTag{}) {
+    vector.pack(this);
+  }
+
+  /// Create a VectorPacked from its elements.
+  ///
+  /// @param elements One value per dimension.
+  template <std::convertible_to<T>... Elements>
+    requires(sizeof...(Elements) == static_cast<std::size_t>(Dims))
+  constexpr VectorPacked(Elements... elements)
+      : data_{static_cast<T>(elements)...} {}
 
   /// Copy a Vector to a VectorPacked.
   ///
   /// Both VectorPacked and Vector must have the same number of dimensions.
   /// @param vector Vector to copy to the VectorPacked.
   /// @returns A reference to this VectorPacked.
-  VectorPacked& operator=(const Vector<T, Dims>& vector) {
+  constexpr VectorPacked& operator=(const Vector<T, Dims>& vector) {
     vector.pack(this);
     return *this;
   }
@@ -239,9 +275,7 @@ class Vector {
   /// @brief Create a vector from another vector copying each element.
   ///
   /// @param v Vector that the data will be copied from.
-  constexpr Vector(const Vector<T, Dims>& v) {
-    MATHKATA_VECTOR_OPERATION(data_[i] = v.data_[i]);
-  }
+  constexpr Vector(const Vector<T, Dims>& v) = default;
 
   constexpr Vector<T, Dims>& operator=(const Vector<T, Dims>& v) = default;
 
@@ -266,7 +300,8 @@ class Vector {
   /// @brief Create a vector form the first Dims elements of an array.
   ///
   /// @param a Array of values that the vector will be iniitlized to.
-  explicit constexpr Vector(const T* a) {
+  template <internal::PointerTo<T> P>
+  explicit constexpr Vector(P a) {
     MATHKATA_VECTOR_OPERATION(data_[i] = a[i]);
   }
 
@@ -807,7 +842,7 @@ constexpr bool operator<(const Vector<T, Dims>& lhs,
 /// @return A new Vector containing the result.
 template <class T, int Dims>
 constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& v) {
-  MATHKATA_VECTOR_OPERATOR(-v.data_[i]);
+  MATHKATA_VECTOR_OPERATOR(-v[i]);
 }
 
 /// @brief multiply a Vector by a scalar.
@@ -818,9 +853,9 @@ constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& v) {
 /// @param v Vector to multiply.
 /// @return Vector containing the result.
 /// @related Vector
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator*(T s, const Vector<T, Dims>& v) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] * s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator*(S s, const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(v[i] * static_cast<T>(s));
 }
 
 /// @brief Divide a Vector by a scalar.
@@ -831,9 +866,9 @@ constexpr Vector<T, Dims> operator*(T s, const Vector<T, Dims>& v) {
 /// @param s scalar to divide the vector by.
 /// @return Vector containing the result.
 /// @related Vector
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator/(const Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] / s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator/(const Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATOR(v[i] / static_cast<T>(s));
 }
 
 /// @brief Divide a scalar by a Vector.
@@ -844,9 +879,9 @@ constexpr Vector<T, Dims> operator/(const Vector<T, Dims>& v, T s) {
 /// @param v Vector denominator.
 /// @return Vector containing the result.
 /// @related Vector
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator/(const T& s, const Vector<T, Dims>& v) {
-  MATHKATA_VECTOR_OPERATOR(s / v.data_[i]);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator/(S s, const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(static_cast<T>(s) / v[i]);
 }
 
 /// @brief Add a scalar to each element of a Vector.
@@ -855,9 +890,9 @@ constexpr Vector<T, Dims> operator/(const T& s, const Vector<T, Dims>& v) {
 /// @param v Vector to add the scalar to.
 /// @return Vector containing the result.
 /// @related Vector
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator+(T s, const Vector<T, Dims>& v) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] + s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator+(S s, const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(v[i] + static_cast<T>(s));
 }
 
 /// @brief Subtract a scalar from each element of a Vector.
@@ -866,9 +901,9 @@ constexpr Vector<T, Dims> operator+(T s, const Vector<T, Dims>& v) {
 /// @param v Vector to subtract the scalar from.
 /// @return Vector containing the result.
 /// @related Vector
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator-(T s, const Vector<T, Dims>& v) {
-  MATHKATA_VECTOR_OPERATOR(s - v.data_[i]);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator-(S s, const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(static_cast<T>(s) - v[i]);
 }
 
 /// @brief Add a vector with another Vector.
@@ -879,7 +914,7 @@ constexpr Vector<T, Dims> operator-(T s, const Vector<T, Dims>& v) {
 template <class T, int Dims>
 constexpr Vector<T, Dims> operator+(const Vector<T, Dims>& lhs,
                                     const Vector<T, Dims>& rhs) {
-  MATHKATA_VECTOR_OPERATOR(lhs.data_[i] + rhs[i]);
+  MATHKATA_VECTOR_OPERATOR(lhs[i] + rhs[i]);
 }
 
 /// @brief subtract a vector with another Vector.
@@ -890,7 +925,7 @@ constexpr Vector<T, Dims> operator+(const Vector<T, Dims>& lhs,
 template <class T, int Dims>
 constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& lhs,
                                     const Vector<T, Dims>& rhs) {
-  MATHKATA_VECTOR_OPERATOR(lhs.data_[i] - rhs[i]);
+  MATHKATA_VECTOR_OPERATOR(lhs[i] - rhs[i]);
 }
 
 /// @brief multiply a vector with a scalar.
@@ -898,9 +933,9 @@ constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& lhs,
 /// @param v Vector for the operation.
 /// @param s A scalar to multiply the vector with.
 /// @return A new vector containing the result.
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator*(const Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] * s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator*(const Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATOR(v[i] * static_cast<T>(s));
 }
 
 /// @brief Add a scalar to all elements of a vector.
@@ -908,9 +943,9 @@ constexpr Vector<T, Dims> operator*(const Vector<T, Dims>& v, T s) {
 /// @param v Vector for the operation.
 /// @param s A scalar to add to the vector.
 /// @return A new vector containing the result.
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator+(const Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] + s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator+(const Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATOR(v[i] + static_cast<T>(s));
 }
 
 /// @brief Subtract a scalar from all elements of a vector.
@@ -918,9 +953,9 @@ constexpr Vector<T, Dims> operator+(const Vector<T, Dims>& v, T s) {
 /// @param v Vector for the operation.
 /// @param s A scalar to subtract from a vector.
 /// @return A new vector that stores the result.
-template <class T, int Dims>
-constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATOR(v.data_[i] - s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATOR(v[i] - static_cast<T>(s));
 }
 
 /// @brief Add (in-place) a vector with another Vector.
@@ -931,7 +966,7 @@ constexpr Vector<T, Dims> operator-(const Vector<T, Dims>& v, T s) {
 template <class T, int Dims>
 constexpr Vector<T, Dims>& operator+=(Vector<T, Dims>& lhs,
                                       const Vector<T, Dims>& rhs) {
-  MATHKATA_VECTOR_OPERATION(lhs.data_[i] += rhs[i]);
+  MATHKATA_VECTOR_OPERATION(lhs[i] += rhs[i]);
   return lhs;
 }
 
@@ -943,7 +978,7 @@ constexpr Vector<T, Dims>& operator+=(Vector<T, Dims>& lhs,
 template <class T, int Dims>
 constexpr Vector<T, Dims>& operator-=(Vector<T, Dims>& lhs,
                                       const Vector<T, Dims>& rhs) {
-  MATHKATA_VECTOR_OPERATION(lhs.data_[i] -= rhs[i]);
+  MATHKATA_VECTOR_OPERATION(lhs[i] -= rhs[i]);
   return lhs;
 }
 
@@ -952,9 +987,9 @@ constexpr Vector<T, Dims>& operator-=(Vector<T, Dims>& lhs,
 /// @param v Vector for the operation.
 /// @param s A scalar to multiply the vector with.
 /// @return A reference to the input <b>v</b> vector.
-template <class T, int Dims>
-constexpr Vector<T, Dims>& operator*=(Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATION(v.data_[i] *= s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims>& operator*=(Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATION(v[i] *= static_cast<T>(s));
   return v;
 }
 
@@ -963,9 +998,9 @@ constexpr Vector<T, Dims>& operator*=(Vector<T, Dims>& v, T s) {
 /// @param v Vector for the operation.
 /// @param s A scalar to divide the vector by.
 /// @return A reference to the input <b>v</b> vector.
-template <class T, int Dims>
-constexpr Vector<T, Dims>& operator/=(Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATION(v.data_[i] /= s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims>& operator/=(Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATION(v[i] /= static_cast<T>(s));
   return v;
 }
 
@@ -974,9 +1009,9 @@ constexpr Vector<T, Dims>& operator/=(Vector<T, Dims>& v, T s) {
 /// @param v Vector for the operation.
 /// @param s A scalar to add the vector to.
 /// @return A reference to the input <b>v</b> vector.
-template <class T, int Dims>
-constexpr Vector<T, Dims>& operator+=(Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATION(v.data_[i] += s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims>& operator+=(Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATION(v[i] += static_cast<T>(s));
   return v;
 }
 
@@ -985,9 +1020,9 @@ constexpr Vector<T, Dims>& operator+=(Vector<T, Dims>& v, T s) {
 /// @param v Vector for the operation.
 /// @param s A scalar to subtract from the vector.
 /// @return A reference to the input <b>v</b> vector.
-template <class T, int Dims>
-constexpr Vector<T, Dims>& operator-=(Vector<T, Dims>& v, T s) {
-  MATHKATA_VECTOR_OPERATION(v.data_[i] -= s);
+template <class T, int Dims, internal::ScalarFor<T> S>
+constexpr Vector<T, Dims>& operator-=(Vector<T, Dims>& v, S s) {
+  MATHKATA_VECTOR_OPERATION(v[i] -= static_cast<T>(s));
   return v;
 }
 
@@ -1055,7 +1090,7 @@ constexpr T lengthSquaredHelper(const Vector<T, Dims>& v) {
 /// @return The length of the vector.
 template <class T, int Dims>
 inline T lengthHelper(const Vector<T, Dims>& v) {
-  return sqrt(lengthSquaredHelper(v));
+  return static_cast<T>(std::sqrt(lengthSquaredHelper(v)));
 }
 
 /// @brief normalize a vector in-place.
@@ -1152,9 +1187,9 @@ inline T angleHelper(const Vector<T, Dims>& v1, const Vector<T, Dims>& v2) {
 /// @tparam T Type of vector components to test.
 /// @tparam Dims Number of dimensions of the vector.
 template <class T, int Dims>
-bool inRangeHelper(const Vector<T, Dims>& val,
-                   const Vector<T, Dims>& range_start,
-                   const Vector<T, Dims>& range_end) {
+constexpr bool inRangeHelper(const Vector<T, Dims>& val,
+                             const Vector<T, Dims>& range_start,
+                             const Vector<T, Dims>& range_end) {
   for (int i = 0; i < Dims; ++i) {
     if (!inRange(val[i], range_start[i], range_end[i])) return false;
   }
@@ -1173,8 +1208,9 @@ bool inRangeHelper(const Vector<T, Dims>& val,
 /// @tparam T Type of vector components to test.
 /// @tparam Dims Number of dimensions of the vector.
 template <class T, int Dims>
-bool inRange(const Vector<T, Dims>& val, const Vector<T, Dims>& range_start,
-             const Vector<T, Dims>& range_end) {
+constexpr bool inRange(const Vector<T, Dims>& val,
+                       const Vector<T, Dims>& range_start,
+                       const Vector<T, Dims>& range_end) {
   return inRangeHelper(val, range_start, range_end);
 }
 
@@ -1244,8 +1280,9 @@ inline Vector<T, Dims> refractHelper(const Vector<T, Dims>& incident,
 /// @tparam T Type of vector components to test.
 template <class T>
 [[deprecated("Use inRange() instead")]]
-bool inRange2D(const Vector<T, 2>& val, const Vector<T, 2>& range_start,
-               const Vector<T, 2>& range_end) {
+constexpr bool inRange2D(const Vector<T, 2>& val,
+                         const Vector<T, 2>& range_start,
+                         const Vector<T, 2>& range_end) {
   return inRange(val, range_start, range_end);
 }
 
@@ -1406,9 +1443,76 @@ constexpr Vector<T, Dims> reject(const Vector<T, Dims>& v,
                                  const Vector<T, Dims>& from) {
   return Vector<T, Dims>::reject(v, from);
 }
+
+/// @brief Absolute value of each element.
+template <class T, int Dims>
+constexpr Vector<T, Dims> abs(const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(v[i] < T(0) ? -v[i] : v[i]);
+}
+
+/// @brief Round each element down to an integer.
+template <class T, int Dims>
+inline Vector<T, Dims> floor(const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(std::floor(v[i]));
+}
+
+/// @brief Round each element up to an integer.
+template <class T, int Dims>
+inline Vector<T, Dims> ceil(const Vector<T, Dims>& v) {
+  MATHKATA_VECTOR_OPERATOR(std::ceil(v[i]));
+}
+
+/// @brief Apply smoothstep() to each element.
+template <class T, int Dims>
+constexpr Vector<T, Dims> smoothstep(const Vector<T, Dims>& edge0,
+                                     const Vector<T, Dims>& edge1,
+                                     const Vector<T, Dims>& x) {
+  MATHKATA_VECTOR_OPERATOR(smoothstep(edge0[i], edge1[i], x[i]));
+}
+
+/// @brief Whether each pair of elements differs by no more than a tolerance.
+template <class T, int Dims>
+constexpr bool approxEqual(const Vector<T, Dims>& a, const Vector<T, Dims>& b,
+                           std::type_identity_t<T> tolerance) {
+  for (int i = 0; i < Dims; ++i) {
+    if (!approxEqual(a[i], b[i], tolerance)) return false;
+  }
+  return true;
+}
+
+/// @brief Normalize a vector that may have no length.
+///
+/// @param v Vector to normalize.
+/// @param fallback Returned when v is zero, or so short or long that its
+///        squared length underflows or overflows.
+/// @return v with a length of 1, or fallback.
+template <class T, int Dims>
+inline Vector<T, Dims> normalizedOr(const Vector<T, Dims>& v,
+                                    const Vector<T, Dims>& fallback) {
+  const T length_squared = v.lengthSquared();
+  if (!(length_squared >= std::numeric_limits<T>::min())
+      || length_squared > std::numeric_limits<T>::max()) {
+    return fallback;
+  }
+  return v / std::sqrt(length_squared);
+}
 /// @}
 
 }  // namespace mathkata
+
+/// @brief Hash for vectors, so they can be keys of unordered containers.
+template <class T, int Dims>
+struct std::hash<mathkata::Vector<T, Dims>> {
+  std::size_t operator()(const mathkata::Vector<T, Dims>& v) const {
+    std::size_t result = 0;
+    for (int i = 0; i < Dims; ++i) {
+      // The constant spreads the bits so that element order matters.
+      result ^=
+          std::hash<T>{}(v[i]) + 0x9e3779b9u + (result << 6) + (result >> 2);
+    }
+    return result;
+  }
+};
 
 // Include the specializations to avoid template errors.
 // For example, if you include vector.h, use Vector<float, 3>, and then
@@ -1420,7 +1524,8 @@ constexpr Vector<T, Dims> reject(const Vector<T, Dims>& v,
 
 #if defined(_MSC_VER)
 #pragma warning(pop)
-#elif defined(__clang__)
+#endif
+#if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
 

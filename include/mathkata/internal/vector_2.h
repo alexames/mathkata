@@ -53,16 +53,19 @@ class Vector<T, 2> {
   ///
   /// @return A Vector with indeterminate elements.
   static constexpr Vector<T, 2> uninitialized() {
+    // A constant expression may not leave the union without an active member.
+    if (std::is_constant_evaluated()) return Vector<T, 2>(T(0), T(0));
     return Vector<T, 2>(UninitializedTag{});
   }
 
-  constexpr Vector(const Vector<T, 2>& v) : x(v.x), y(v.y) {}
+  constexpr Vector(const Vector<T, 2>& v) = default;
 
   constexpr Vector<T, 2>& operator=(const Vector<T, 2>& v) = default;
 
   explicit constexpr Vector(const VectorPacked<T, 2>& v) : x(v.x), y(v.y) {}
 
-  explicit constexpr Vector(const T* a) : x(a[0]), y(a[1]) {}
+  template <internal::PointerTo<T> P>
+  explicit constexpr Vector(P a) : x(a[0]), y(a[1]) {}
 
   explicit constexpr Vector(T s) : x(s), y(s) {}
 
@@ -72,13 +75,27 @@ class Vector<T, 2> {
   explicit constexpr Vector(const Vector<U, 2>& v)
       : x(static_cast<T>(v.x)), y(static_cast<T>(v.y)) {}
 
-  constexpr T& operator()(const int i) { return data_[i]; }
+  constexpr T& operator()(const int i) { return (*this)[i]; }
 
-  constexpr const T& operator()(const int i) const { return data_[i]; }
+  constexpr const T& operator()(const int i) const { return (*this)[i]; }
 
-  constexpr T& operator[](const int i) { return data_[i]; }
+  constexpr T& operator[](const int i) {
+    if (std::is_constant_evaluated()) {
+      // Only the named members are active in a constant expression.
+      if (i == 0) return x;
+      return y;
+    }
+    return data_[i];
+  }
 
-  constexpr const T& operator[](const int i) const { return data_[i]; }
+  constexpr const T& operator[](const int i) const {
+    if (std::is_constant_evaluated()) {
+      // Only the named members are active in a constant expression.
+      if (i == 0) return x;
+      return y;
+    }
+    return data_[i];
+  }
 
   constexpr Vector<T, 2> xy() { return Vector<T, 2>(x, y); }
 
@@ -204,7 +221,9 @@ struct VectorPacked<T, 2> {
   /// @brief Create a VectorPacked without assigning the elements.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit VectorPacked(UninitializedTag tag) { static_cast<void>(tag); }
+  explicit constexpr VectorPacked(UninitializedTag tag) {
+    static_cast<void>(tag);
+  }
 
  public:
   /// @brief Deleted; give the elements, or call uninitialized() to skip
@@ -218,7 +237,9 @@ struct VectorPacked<T, 2> {
   /// first would be a wasted store.
   ///
   /// @return A VectorPacked with indeterminate elements.
-  static inline VectorPacked<T, 2> uninitialized() {
+  static constexpr VectorPacked<T, 2> uninitialized() {
+    // A constant expression may not leave the union without an active member.
+    if (std::is_constant_evaluated()) return VectorPacked<T, 2>(T(0), T(0));
     return VectorPacked<T, 2>(UninitializedTag{});
   }
 
@@ -226,14 +247,21 @@ struct VectorPacked<T, 2> {
   ///
   /// Both VectorPacked and Vector must have the same number of dimensions.
   /// @param vector Vector to create the VectorPacked from.
-  explicit VectorPacked(const Vector<T, 2>& vector) { vector.pack(this); }
+  constexpr VectorPacked(const Vector<T, 2>& vector)
+      : x(vector[0]), y(vector[1]) {}
+
+  /// Create a VectorPacked from its elements.
+  ///
+  /// @param s1 Value of element 0.
+  /// @param s2 Value of element 1.
+  constexpr VectorPacked(T s1, T s2) : x(s1), y(s2) {}
 
   /// Copy a Vector to a VectorPacked.
   ///
   /// Both VectorPacked and Vector must have the same number of dimensions.
   /// @param vector Vector to copy to the VectorPacked.
   /// @returns A reference to this VectorPacked.
-  VectorPacked& operator=(const Vector<T, 2>& vector) {
+  constexpr VectorPacked& operator=(const Vector<T, 2>& vector) {
     vector.pack(this);
     return *this;
   }

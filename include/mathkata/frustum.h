@@ -66,7 +66,8 @@ struct Frustum {
   ///        plane, which is what constructs each one in place.
   /// @tparam Is Index pack covering the planes.
   template <std::size_t... Is>
-  explicit Frustum(UninitializedTag tag, std::index_sequence<Is...> sequence)
+  explicit constexpr Frustum(UninitializedTag tag,
+                             std::index_sequence<Is...> sequence)
       : planes{(static_cast<void>(Is), Plane<T>::uninitialized())...} {
     static_cast<void>(tag);
     static_cast<void>(sequence);
@@ -75,7 +76,7 @@ struct Frustum {
   /// @brief Create a Frustum without assigning the planes.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Frustum(UninitializedTag tag)
+  explicit constexpr Frustum(UninitializedTag tag)
       : Frustum(tag, std::make_index_sequence<kPlaneCount>{}) {}
 
  public:
@@ -90,7 +91,7 @@ struct Frustum {
   /// would be a wasted store.
   ///
   /// @return A Frustum with indeterminate planes.
-  static inline Frustum<T> uninitialized() {
+  static constexpr Frustum<T> uninitialized() {
     return Frustum<T>(UninitializedTag{});
   }
 
@@ -105,14 +106,8 @@ struct Frustum {
   constexpr Frustum(const Plane<T>& near_plane, const Plane<T>& far_plane,
                     const Plane<T>& left_plane, const Plane<T>& right_plane,
                     const Plane<T>& top_plane, const Plane<T>& bottom_plane)
-      : Frustum(UninitializedTag{}) {
-    planes[kNear] = near_plane;
-    planes[kFar] = far_plane;
-    planes[kLeft] = left_plane;
-    planes[kRight] = right_plane;
-    planes[kTop] = top_plane;
-    planes[kBottom] = bottom_plane;
-  }
+      : planes{near_plane,  far_plane, left_plane,
+               right_plane, top_plane, bottom_plane} {}
 
   /// @brief Extract frustum planes from a combined view-projection matrix.
   ///
@@ -121,8 +116,10 @@ struct Frustum {
   /// normal vector has unit length.
   ///
   /// @param vp The combined view-projection matrix.
+  /// @param depth_range The DepthRange that the projection was created with.
   /// @return A Frustum with normalized planes extracted from the matrix.
-  static inline Frustum<T> fromViewProjection(const Matrix<T, 4, 4>& vp) {
+  static inline Frustum<T> fromViewProjection(
+      const Matrix<T, 4, 4>& vp, DepthRange depth_range = DepthRange::kOpenGL) {
     auto frustum = Frustum<T>::uninitialized();
 
     // Extract rows of the matrix. In mathkata, operator()(row, col) accesses
@@ -149,10 +146,11 @@ struct Frustum {
         NormalizePlane(vp(3, 0) - vp(1, 0), vp(3, 1) - vp(1, 1),
                        vp(3, 2) - vp(1, 2), vp(3, 3) - vp(1, 3));
 
-    // Near:   row3 + row2
+    // Near:   row3 + row2 when z starts at -w, or just row2 when it starts at 0
+    const T w = depth_range == DepthRange::kOpenGL ? T(1) : T(0);
     frustum.planes[kNear] =
-        NormalizePlane(vp(3, 0) + vp(2, 0), vp(3, 1) + vp(2, 1),
-                       vp(3, 2) + vp(2, 2), vp(3, 3) + vp(2, 3));
+        NormalizePlane(w * vp(3, 0) + vp(2, 0), w * vp(3, 1) + vp(2, 1),
+                       w * vp(3, 2) + vp(2, 2), w * vp(3, 3) + vp(2, 3));
 
     // Far:    row3 - row2
     frustum.planes[kFar] =
@@ -236,6 +234,10 @@ struct Frustum {
   /// @return A normalized Plane.
   static inline Plane<T> NormalizePlane(T a, T b, T c, T d) {
     const T length = std::sqrt(a * a + b * b + c * c);
+    if (length == static_cast<T>(0)) {
+      // A projection without a far plane; every point is inside of this.
+      return Plane<T>(Vector<T, 3>(a, b, c), d);
+    }
     return Plane<T>(Vector<T, 3>(a / length, b / length, c / length),
                     d / length);
   }

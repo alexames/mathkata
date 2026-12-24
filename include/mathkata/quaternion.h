@@ -76,9 +76,15 @@ class Quaternion {
 
   /// @brief Construct a Quaternion from a copy.
   /// @param q Quaternion to copy.
-  constexpr Quaternion(const Quaternion<T>& q) : data_(q.data_) {}
+  constexpr Quaternion(const Quaternion<T>& q) = default;
 
   constexpr Quaternion<T>& operator=(const Quaternion<T>& q) = default;
+
+  /// @brief Create a Quaternion from one with another element type.
+  template <typename U>
+  explicit constexpr Quaternion(const Quaternion<U>& q)
+      : data_(static_cast<T>(q[0]), static_cast<T>(q[1]), static_cast<T>(q[2]),
+              static_cast<T>(q[3])) {}
 
   /// @brief Construct a Quaternion using scalar values to initialize each
   /// element.
@@ -163,6 +169,28 @@ class Quaternion {
     return *this;
   }
 
+  /// @brief Negate every component. The result is the same rotation.
+  constexpr Quaternion<T> operator-() const { return Quaternion<T>(-data_); }
+
+  /// @brief Subtract another Quaternion, component by component.
+  constexpr Quaternion<T> operator-(const Quaternion<T>& q) const {
+    return Quaternion<T>(data_ - q.data_);
+  }
+
+  /// @brief Subtract another Quaternion in place, component by component.
+  constexpr Quaternion<T>& operator-=(const Quaternion<T>& q) {
+    data_ -= q.data_;
+    return *this;
+  }
+
+  /// @brief Multiply this Quaternion by another in place.
+  ///
+  /// @param q The rotation to apply before this one.
+  /// @return Reference to this Quaternion.
+  constexpr Quaternion<T>& operator*=(const Quaternion<T>& q) {
+    return *this = *this * q;
+  }
+
   /// @brief Compare two Quaternions for equality.
   ///
   /// @param q Quaternion to compare against.
@@ -242,8 +270,9 @@ class Quaternion {
     // toAngleAxis may return slightly non-normal axes in unstable cases.
     // It should arguably handle that internally, allowing us to remove
     // the normalized() here.
-    return Quaternion<T>(cos(half_angle),
-                         axis.normalized() * static_cast<T>(sin(half_angle)));
+    return Quaternion<T>(
+        std::cos(half_angle),
+        axis.normalized() * static_cast<T>(std::sin(half_angle)));
   }
 
   /// @brief rotate a Vector by this Quaternion.
@@ -267,7 +296,7 @@ class Quaternion {
   ///
   /// @return length of the quaternion.
   inline T normalize() {
-    T length = sqrt(Vector<T, 4>::dotProduct(data_, data_));
+    T length = std::sqrt(Vector<T, 4>::dotProduct(data_, data_));
     T scale = (T(1) / length);
     data_ *= scale;
     return length;
@@ -321,7 +350,7 @@ class Quaternion {
     } else {
       *out_axis = axis;
     }
-    *out_angle = T(2) * atan2(axis_length, data_[0]);
+    *out_angle = T(2) * std::atan2(axis_length, data_[0]);
   }
 
   /// @brief Convert this Quaternion to 3 Euler Angles.
@@ -331,7 +360,8 @@ class Quaternion {
   inline Vector<T, 3> toEulerAngles() const {
     Matrix<T, 3> m(toMatrix());
     T cos2 = m[0] * m[0] + m[1] * m[1];
-    if (cos2 < static_cast<T>(1e-6)) {
+    // Below this, m[0], m[1], m[5] and m[8] are mostly rounding error.
+    if (cos2 < static_cast<T>(16) * std::numeric_limits<T>::epsilon()) {
       return Vector<T, 3>(0,
                           m[2] < 0
                               ? static_cast<T>(0.5) * std::numbers::pi_v<T>
@@ -347,7 +377,7 @@ class Quaternion {
   /// @brief Convert to a 3x3 Matrix.
   ///
   /// @return 3x3 rotation Matrix.
-  inline Matrix<T, 3> toMatrix() const {
+  constexpr Matrix<T, 3> toMatrix() const {
     const T x2 = data_[1] * data_[1], y2 = data_[2] * data_[2],
             z2 = data_[3] * data_[3];
     const T sx = data_[0] * data_[1], sy = data_[0] * data_[2],
@@ -363,7 +393,7 @@ class Quaternion {
   /// @brief Convert to a 4x4 Matrix.
   ///
   /// @return 4x4 transform Matrix.
-  inline Matrix<T, 4> toMatrix4() const {
+  constexpr Matrix<T, 4> toMatrix4() const {
     const T x2 = data_[1] * data_[1], y2 = data_[2] * data_[2],
             z2 = data_[3] * data_[3];
     const T sx = data_[0] * data_[1], sy = data_[0] * data_[2],
@@ -385,8 +415,9 @@ class Quaternion {
   static Quaternion<T> fromAngleAxis(T angle, const Vector<T, 3>& axis) {
     const T halfAngle = static_cast<T>(0.5) * angle;
     Vector<T, 3> localAxis(axis);
-    return Quaternion<T>(cos(halfAngle), localAxis.normalized()
-                                             * static_cast<T>(sin(halfAngle)));
+    return Quaternion<T>(
+        std::cos(halfAngle),
+        localAxis.normalized() * static_cast<T>(std::sin(halfAngle)));
   }
 
   /// @brief Create a quaternion from 3 euler angles.
@@ -428,22 +459,22 @@ class Quaternion {
   static Quaternion<T> fromMatrix(const Matrix<T, 3>& m) {
     const T trace = m(0, 0) + m(1, 1) + m(2, 2);
     if (trace > 0) {
-      const T s = sqrt(trace + T(1)) * T(2);
+      const T s = std::sqrt(trace + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>(T(0.25) * s, (m[5] - m[7]) * oneOverS,
                            (m[6] - m[2]) * oneOverS, (m[1] - m[3]) * oneOverS);
     } else if (m[0] > m[4] && m[0] > m[8]) {
-      const T s = sqrt(m[0] - m[4] - m[8] + T(1)) * T(2);
+      const T s = std::sqrt(m[0] - m[4] - m[8] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[5] - m[7]) * oneOverS, T(0.25) * s,
                            (m[3] + m[1]) * oneOverS, (m[6] + m[2]) * oneOverS);
     } else if (m[4] > m[8]) {
-      const T s = sqrt(m[4] - m[0] - m[8] + T(1)) * T(2);
+      const T s = std::sqrt(m[4] - m[0] - m[8] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[6] - m[2]) * oneOverS, (m[3] + m[1]) * oneOverS,
                            T(0.25) * s, (m[5] + m[7]) * oneOverS);
     } else {
-      const T s = sqrt(m[8] - m[0] - m[4] + T(1)) * T(2);
+      const T s = std::sqrt(m[8] - m[0] - m[4] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[1] - m[3]) * oneOverS, (m[6] + m[2]) * oneOverS,
                            (m[5] + m[7]) * oneOverS, T(0.25) * s);
@@ -458,26 +489,44 @@ class Quaternion {
   static Quaternion<T> fromMatrix(const Matrix<T, 4>& m) {
     const T trace = m(0, 0) + m(1, 1) + m(2, 2);
     if (trace > 0) {
-      const T s = sqrt(trace + T(1)) * T(2);
+      const T s = std::sqrt(trace + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>(T(0.25) * s, (m[6] - m[9]) * oneOverS,
                            (m[8] - m[2]) * oneOverS, (m[1] - m[4]) * oneOverS);
     } else if (m[0] > m[5] && m[0] > m[10]) {
-      const T s = sqrt(m[0] - m[5] - m[10] + T(1)) * T(2);
+      const T s = std::sqrt(m[0] - m[5] - m[10] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[6] - m[9]) * oneOverS, T(0.25) * s,
                            (m[4] + m[1]) * oneOverS, (m[8] + m[2]) * oneOverS);
     } else if (m[5] > m[10]) {
-      const T s = sqrt(m[5] - m[0] - m[10] + T(1)) * T(2);
+      const T s = std::sqrt(m[5] - m[0] - m[10] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[8] - m[2]) * oneOverS, (m[4] + m[1]) * oneOverS,
                            T(0.25) * s, (m[6] + m[9]) * oneOverS);
     } else {
-      const T s = sqrt(m[10] - m[0] - m[5] + T(1)) * T(2);
+      const T s = std::sqrt(m[10] - m[0] - m[5] + T(1)) * T(2);
       const T oneOverS = T(1) / s;
       return Quaternion<T>((m[1] - m[4]) * oneOverS, (m[8] + m[2]) * oneOverS,
                            (m[6] + m[9]) * oneOverS, T(0.25) * s);
     }
+  }
+
+  /// @brief Calculate the shortest-path normalized linear interpolation
+  /// between two orientations.
+  ///
+  /// This follows the same path as slerp() and costs less, but the speed of
+  /// rotation is not quite constant.
+  ///
+  /// @param q1 Start Quaternion (must be normalized).
+  /// @param q2 End Quaternion (must be normalized).
+  /// @param s1 0 gives q1 and 1 gives q2.
+  /// @return Quaternion containing the result.
+  static inline Quaternion<T> nlerp(const Quaternion<T>& q1,
+                                    const Quaternion<T>& q2, T s1) {
+    // q2 and -q2 are the same rotation; use the one nearer to q1.
+    const T sign = dotProduct(q1, q2) < T(0) ? T(-1) : T(1);
+    return Quaternion<T>(q1.data_ * (T(1) - s1) + q2.data_ * (s1 * sign))
+        .normalized();
   }
 
   /// @brief Calculate the dot product of two Quaternions.
@@ -543,7 +592,8 @@ class Quaternion {
     // We use a fairly high epsilon here because we know that if this number
     // is too small, the axis we'll get from a cross product with the y axis
     // will be much better and more numerically stable.
-    if (axis.lengthSquared() < static_cast<T>(0.05)) {
+    // The comparison is relative so that it does not depend on v's length.
+    if (axis.lengthSquared() < static_cast<T>(0.05) * v.lengthSquared()) {
       axis = Vector<T, 3>::crossProduct(
           Vector<T, 3>(static_cast<T>(0), static_cast<T>(1), static_cast<T>(0)),
           v);
@@ -555,7 +605,9 @@ class Quaternion {
   ///
   /// @param v1 The starting vector
   /// @param v2 The vector to rotate to
-  /// @param preferred_axis the axis to use, if v1 and v2 are parallel.
+  /// @param preferred_axis the axis to use if v1 and v2 point in opposite
+  /// directions. It must be non-zero and perpendicular to v1; it does not have
+  /// to be normalized.
   /// @return A Quaternion describing the rotation from v1 to v2
   /// See the comment on rotateFromTo for an explanation of the math.
   static inline Quaternion<T> rotateFromToWithAxis(
@@ -667,7 +719,10 @@ class Quaternion {
   }
 
   /// @brief contains a quaternion doing the identity transform.
-  static Quaternion<T> identity;
+  ///
+  /// This is initialized at compile time, so it is safe to use while
+  /// initializing other global objects.
+  static const Quaternion<T> identity;
 
   MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE
 
@@ -675,7 +730,7 @@ class Quaternion {
   /// @brief Construct a Quaternion directly from a Vector<T, 4>.
   ///
   /// The layout is [scalar, x, y, z].
-  explicit Quaternion(const Vector<T, 4>& data) : data_(data) {}
+  explicit constexpr Quaternion(const Vector<T, 4>& data) : data_(data) {}
 
   /// @brief Shared implementation for rotateFromTo variants.
   ///
@@ -686,30 +741,24 @@ class Quaternion {
   static inline Quaternion<T> rotateFromToImpl(
       const Vector<T, 3>& start, const Vector<T, 3>& end,
       const Vector<T, 3>& fallback_axis) {
-    T dot_product = Vector<T, 3>::dotProduct(start, end);
-    // Any rotation < 0.1 degrees is treated as no rotation
-    // in order to avoid division by zero errors.
-    // So we early-out in cases where it's less than 0.1 degrees.
-    // cos( 0.1 degrees) = 0.99999847691
-    if (dot_product >= static_cast<T>(0.99999847691)) {
-      return Quaternion<T>::identity;
+    // For unit vectors 1 + dot(start, end) == |start + end|^2 / 2. The right
+    // hand side keeps its precision when the vectors are nearly opposite.
+    const T sum_squared = (start + end).lengthSquared();
+    // If the vectors point in opposite directions their cross product is all
+    // rounding error, so return a 180 degree rotation on the fallback axis.
+    if (sum_squared <= std::numeric_limits<T>::epsilon()) {
+      return Quaternion<T>(static_cast<T>(0), fallback_axis.normalized());
     }
-    // If the vectors point in opposite directions, return a 180 degree
-    // rotation on the fallback axis.
-    if (dot_product <= static_cast<T>(-0.99999847691)) {
-      return Quaternion<T>(static_cast<T>(0), fallback_axis);
-    }
-    // Degenerate cases have been handled, so if we're here, we have to
-    // actually compute the angle we want:
-    Vector<T, 3> cross_product = Vector<T, 3>::crossProduct(start, end);
-    return Quaternion<T>(T(1) + dot_product, cross_product).normalized();
+    return Quaternion<T>(static_cast<T>(0.5) * sum_squared,
+                         Vector<T, 3>::crossProduct(start, end))
+        .normalized();
   }
 
   Vector<T, 4> data_;
 };
 
 template <typename T>
-Quaternion<T> Quaternion<T>::identity = Quaternion<T>(1, 0, 0, 0);
+constexpr Quaternion<T> Quaternion<T>::identity = Quaternion<T>(1, 0, 0, 0);
 /// @}
 
 /// @addtogroup mathkata_quaternion
@@ -728,6 +777,18 @@ Quaternion<T> Quaternion<T>::identity = Quaternion<T>(1, 0, 0, 0);
 template <class T>
 constexpr Quaternion<T> operator*(T s, const Quaternion<T>& q) {
   return q * s;
+}
+
+/// @brief Whether each pair of components differs by no more than a tolerance.
+///
+/// @note q and -q are the same rotation but are not approximately equal.
+template <class T>
+constexpr bool approxEqual(const Quaternion<T>& a, const Quaternion<T>& b,
+                           std::type_identity_t<T> tolerance) {
+  for (int i = 0; i < 4; ++i) {
+    if (!approxEqual(a[i], b[i], tolerance)) return false;
+  }
+  return true;
 }
 /// @}
 

@@ -21,12 +21,15 @@ archived [MathFu](https://github.com/google/mathfu). The repository is
 | `plane.h` | `Plane<T>` (normal + distance) |
 | `transform.h` | `Transform<T>` (position + rotation + scale) |
 | `frustum.h` | `Frustum<T>` (6 clipping planes) |
+| `triangle.h` | `Triangle<T, D>` (3 corners) |
+| `oriented_box.h` | `OrientedBox<T>` (center + extents + rotation) |
+| `affine_transform_2d.h` | `AffineTransform2D<T>` (3x3 stored as 4x4) |
 | `intersections.h` | Free functions for intersection tests |
 | `glsl_mappings.h` | GLSL-style aliases (`vec2`, `mat4`, etc.) |
 | `hlsl_mappings.h` | HLSL-style aliases (`float4x4`, etc.) |
 | `constants.h` | Common math constants |
 | `utilities.h` | SIMD alignment, build options, helper macros |
-| `io.h` | `operator<<` for vectors and matrices |
+| `io.h` | `operator<<` for every type |
 
 All headers live under `include/mathkata/`. Internal SIMD specializations are
 in `include/mathkata/internal/`.
@@ -36,7 +39,9 @@ in `include/mathkata/internal/`.
 - **Header-only**: No .cpp files to compile; just add the include path
 - **C++20 required**: Uses `std::numbers`, concepts
 - **constexpr**: Most constructors, operators, and pure-arithmetic functions are
-  `constexpr`. Functions using sqrt/sin/cos/SIMD intrinsics remain `inline`.
+  `constexpr`. Functions using sqrt/sin/cos remain `inline`. Functions with SIMD
+  intrinsics branch on `std::is_constant_evaluated()`; `constexpr_test.cpp`
+  checks them with `static_assert`.
 - **SIMD via xsimd**: `Vector<float, 3>`, `Vector<float, 4>`, and
   `Matrix<float, 4, 4>` have SIMD-optimized specializations using
   [xsimd](https://github.com/xtensor-stack/xsimd). The compatibility layer is
@@ -74,6 +79,10 @@ cd Build && ctest --output-on-failure -C Release
 | `mathkata_enable_simd` | `ON` | SIMD optimizations |
 | `mathkata_build_benchmarks` | `ON` | Build benchmarks |
 | `mathkata_build_tests` | `ON` | Build unit tests |
+| `mathkata_install` | `ON` | Install rules and `find_package` config |
+
+The last three default to `OFF` under `add_subdirectory()`. Consumers link
+`mathkata::mathkata`.
 
 ---
 
@@ -84,6 +93,8 @@ MathKata is distributed via a custom vcpkg registry at
 `../vcpkg-registry`). To release a new version:
 
 1. Ensure all changes are merged to `main` and tests pass.
+   `kVersion` in `utilities.h` and `version` in `vcpkg.json` must already be
+   the new version.
 2. Get the HEAD commit hash:
    ```bash
    git rev-parse HEAD
@@ -166,7 +177,10 @@ is enabled:
 - `<name>_simd_no_padding_tests` - SIMD + no padding
 - `<name>_no_simd_tests` - SIMD disabled
 
-This produces 5386 total test cases across 16 test modules.
+This runs 4772 tests across 21 test modules. ctest can report more, because some
+CMake versions (3.31.0, for one) register a test twice.
+
+`package_test/` is a separate project that checks the installed CMake package.
 
 Test files are in `unit_tests/<type>_test/<type>_test.cpp` with a shared
 `unit_tests/precision.h` header for floating-point comparison tolerances.

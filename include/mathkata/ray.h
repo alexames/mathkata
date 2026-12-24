@@ -40,7 +40,7 @@ struct Ray {
   /// @brief Create a Ray without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Ray(UninitializedTag tag)
+  explicit constexpr Ray(UninitializedTag tag)
       : origin(Vector<T, Dims>::uninitialized()),
         direction(Vector<T, Dims>::uninitialized()) {
     static_cast<void>(tag);
@@ -58,7 +58,7 @@ struct Ray {
   /// first would be a wasted store.
   ///
   /// @return A Ray with indeterminate members.
-  static inline Ray<T, Dims> uninitialized() {
+  static constexpr Ray<T, Dims> uninitialized() {
     return Ray<T, Dims>(UninitializedTag{});
   }
 
@@ -124,7 +124,7 @@ struct Line {
   /// @brief Create a Line without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Line(UninitializedTag tag)
+  explicit constexpr Line(UninitializedTag tag)
       : point(Vector<T, Dims>::uninitialized()),
         direction(Vector<T, Dims>::uninitialized()) {
     static_cast<void>(tag);
@@ -142,7 +142,7 @@ struct Line {
   /// first would be a wasted store.
   ///
   /// @return A Line with indeterminate members.
-  static inline Line<T, Dims> uninitialized() {
+  static constexpr Line<T, Dims> uninitialized() {
     return Line<T, Dims>(UninitializedTag{});
   }
 
@@ -216,7 +216,7 @@ struct LineSegment {
   /// @brief Create a LineSegment without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit LineSegment(UninitializedTag tag)
+  explicit constexpr LineSegment(UninitializedTag tag)
       : start(Vector<T, Dims>::uninitialized()),
         end(Vector<T, Dims>::uninitialized()) {
     static_cast<void>(tag);
@@ -234,7 +234,7 @@ struct LineSegment {
   /// first would be a wasted store.
   ///
   /// @return A LineSegment with indeterminate members.
-  static inline LineSegment<T, Dims> uninitialized() {
+  static constexpr LineSegment<T, Dims> uninitialized() {
     return LineSegment<T, Dims>(UninitializedTag{});
   }
 
@@ -250,7 +250,7 @@ struct LineSegment {
   ///
   /// @return The center point between start and end.
   constexpr Vector<T, Dims> center() const {
-    return (start + end) * static_cast<T>(0.5);
+    return (start + end) / static_cast<T>(2);
   }
 
   /// @brief Compute the length of the segment.

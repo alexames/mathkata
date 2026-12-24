@@ -4,9 +4,9 @@ Building for Linux    {#mathkata_guide_building_linux}
 # Version Requirements    {#mathkata_guide_building_linux_version}
 
 Following are the minimum required versions of tools and libraries you
-need to build [MathKata][] for Android:
+need to build [MathKata][] for Linux:
 
-   * [CMake][]: 2.8.12.1
+   * [CMake][]: 3.14
 
 # Prerequisites    {#mathkata_guide_building_linux_prerequisites}
 

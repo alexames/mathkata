@@ -58,37 +58,37 @@ static constexpr float kDegreesToRadians = kPi / 180.0f;
 static constexpr float kRadiansToDegrees = 180.0f / kPi;
 
 /// 2-dimensional <code>float</code> Vector of zeros.
-inline const Vector<float, 2> kZeros2f(0.0f, 0.0f);
+inline constexpr Vector<float, 2> kZeros2f(0.0f, 0.0f);
 /// 2-dimensional <code>float</code> Vector of ones.
-inline const Vector<float, 2> kOnes2f(1.0f, 1.0f);
+inline constexpr Vector<float, 2> kOnes2f(1.0f, 1.0f);
 /// 2-dimensional <code>float</code> unit Vector pointing along the X axis.
-inline const Vector<float, 2> kAxisX2f(1.0f, 0.0f);
+inline constexpr Vector<float, 2> kAxisX2f(1.0f, 0.0f);
 /// 2-dimensional <code>float</code> unit Vector pointing along the Y axis.
-inline const Vector<float, 2> kAxisY2f(0.0f, 1.0f);
+inline constexpr Vector<float, 2> kAxisY2f(0.0f, 1.0f);
 
 /// 3-dimensional <code>float</code> Vector of zeros.
-inline const Vector<float, 3> kZeros3f(0.0f, 0.0f, 0.0f);
+inline constexpr Vector<float, 3> kZeros3f(0.0f, 0.0f, 0.0f);
 /// 3-dimensional <code>float</code> Vector of ones.
-inline const Vector<float, 3> kOnes3f(1.0f, 1.0f, 1.0f);
+inline constexpr Vector<float, 3> kOnes3f(1.0f, 1.0f, 1.0f);
 /// 3-dimensional <code>float</code> unit Vector pointing along the X axis.
-inline const Vector<float, 3> kAxisX3f(1.0f, 0.0f, 0.0f);
+inline constexpr Vector<float, 3> kAxisX3f(1.0f, 0.0f, 0.0f);
 /// 3-dimensional <code>float</code> unit Vector pointing along the Y axis.
-inline const Vector<float, 3> kAxisY3f(0.0f, 1.0f, 0.0f);
+inline constexpr Vector<float, 3> kAxisY3f(0.0f, 1.0f, 0.0f);
 /// 3-dimensional <code>float</code> unit Vector pointing along the Z axis.
-inline const Vector<float, 3> kAxisZ3f(0.0f, 0.0f, 1.0f);
+inline constexpr Vector<float, 3> kAxisZ3f(0.0f, 0.0f, 1.0f);
 
 /// 4-dimensional <code>float</code> Vector of zeros.
-inline const Vector<float, 4> kZeros4f(0.0f, 0.0f, 0.0f, 0.0f);
+inline constexpr Vector<float, 4> kZeros4f(0.0f, 0.0f, 0.0f, 0.0f);
 /// 4-dimensional <code>float</code> Vector of ones.
-inline const Vector<float, 4> kOnes4f(1.0f, 1.0f, 1.0f, 1.0f);
+inline constexpr Vector<float, 4> kOnes4f(1.0f, 1.0f, 1.0f, 1.0f);
 /// 4-dimensional <code>float</code> unit Vector pointing along the X axis.
-inline const Vector<float, 4> kAxisX4f(1.0f, 0.0f, 0.0f, 0.0f);
+inline constexpr Vector<float, 4> kAxisX4f(1.0f, 0.0f, 0.0f, 0.0f);
 /// 4-dimensional <code>float</code> unit Vector pointing along the Y axis.
-inline const Vector<float, 4> kAxisY4f(0.0f, 1.0f, 0.0f, 0.0f);
+inline constexpr Vector<float, 4> kAxisY4f(0.0f, 1.0f, 0.0f, 0.0f);
 /// 4-dimensional <code>float</code> unit Vector pointing along the Z axis.
-inline const Vector<float, 4> kAxisZ4f(0.0f, 0.0f, 1.0f, 0.0f);
+inline constexpr Vector<float, 4> kAxisZ4f(0.0f, 0.0f, 1.0f, 0.0f);
 /// 4-dimensional <code>float</code> unit Vector pointing along the W axis.
-inline const Vector<float, 4> kAxisW4f(0.0f, 0.0f, 0.0f, 1.0f);
+inline constexpr Vector<float, 4> kAxisW4f(0.0f, 0.0f, 0.0f, 1.0f);
 
 /// 2-dimensional <code>double</code> Vector of zeros.
 inline constexpr Vector<double, 2> kZeros2d(0.0, 0.0);
@@ -157,14 +157,14 @@ inline constexpr Vector<int, 4> kAxisZ4i(0, 0, 1, 0);
 inline constexpr Vector<int, 4> kAxisW4i(0, 0, 0, 1);
 
 /// Quaternion identity
-inline const Quaternion<float> kQuatIdentityf(1.0f, 0.0f, 0.0f, 0.0f);
+inline constexpr Quaternion<float> kQuatIdentityf(1.0f, 0.0f, 0.0f, 0.0f);
 /// Quaternion identity
 inline constexpr Quaternion<double> kQuatIdentityd(1.0, 0.0, 0.0, 0.0);
 
 // An AffineTransform versoin of the mat4 identity matrix.
-inline const AffineTransform kAffineIdentity(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-                                             0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-                                             0.0f);
+inline constexpr AffineTransform kAffineIdentity(1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                 1.0f, 0.0f);
 /// @}
 
 }  // namespace mathkata

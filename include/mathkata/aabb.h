@@ -16,6 +16,7 @@
 #ifndef MATHKATA_AABB_H_
 #define MATHKATA_AABB_H_
 
+#include "mathkata/matrix.h"
 #include "mathkata/vector.h"
 
 namespace mathkata {
@@ -45,7 +46,7 @@ struct AABB {
   /// @brief Create an AABB without assigning the corners.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit AABB(UninitializedTag tag)
+  explicit constexpr AABB(UninitializedTag tag)
       : min(Vector<T, N>::uninitialized()), max(Vector<T, N>::uninitialized()) {
     static_cast<void>(tag);
   }
@@ -62,7 +63,7 @@ struct AABB {
   /// first would be a wasted store.
   ///
   /// @return An AABB with indeterminate corners.
-  static inline AABB<T, N> uninitialized() {
+  static constexpr AABB<T, N> uninitialized() {
     return AABB<T, N>(UninitializedTag{});
   }
 
@@ -98,14 +99,14 @@ struct AABB {
   ///
   /// @return The center point as a Vector.
   constexpr Vector<T, N> center() const {
-    return (min + max) * static_cast<T>(0.5);
+    return (min + max) / static_cast<T>(2);
   }
 
   /// @brief Calculate the half-size (extents) of the bounding box.
   ///
   /// @return The half-size vector from center to max corner.
   constexpr Vector<T, N> extents() const {
-    return (max - min) * static_cast<T>(0.5);
+    return (max - min) / static_cast<T>(2);
   }
 
   /// @brief Calculate the full size of the bounding box.
@@ -162,6 +163,38 @@ struct AABB {
   constexpr AABB<T, N> intersection(const AABB<T, N>& other) const {
     return AABB<T, N>(Vector<T, N>::max(min, other.min),
                       Vector<T, N>::min(max, other.max));
+  }
+
+  /// @brief Whether this AABB contains no points, because min > max.
+  ///
+  /// This is how intersection() reports that two AABBs do not overlap.
+  constexpr bool isEmpty() const {
+    for (int i = 0; i < N; ++i) {
+      if (min[i] > max[i]) return true;
+    }
+    return false;
+  }
+
+  /// @brief Find the point of this AABB that is nearest to another point.
+  ///
+  /// @param point The point to search from.
+  /// @return The nearest point, which is @p point itself if it is inside.
+  constexpr Vector<T, N> closestPoint(const Vector<T, N>& point) const {
+    return clamp(point, min, max);
+  }
+
+  /// @brief Calculate the AABB of this box after a transformation.
+  ///
+  /// @param m Affine matrix to transform the box with.
+  /// @return The smallest AABB that contains the transformed box.
+  constexpr AABB<T, N> transformed(const Matrix<T, 4>& m) const {
+    static_assert(N == 3, "transformed() is only defined for 3D boxes.");
+    const Vector<T, 3> half = extents();
+    const Vector<T, 3> new_center = m * center();
+    const Vector<T, 3> new_half = abs(m.getColumn(0).xyz()) * half.x
+                                  + abs(m.getColumn(1).xyz()) * half.y
+                                  + abs(m.getColumn(2).xyz()) * half.z;
+    return AABB<T, N>(new_center - new_half, new_center + new_half);
   }
 
   /// @brief Compute the bounding union of this AABB with another.

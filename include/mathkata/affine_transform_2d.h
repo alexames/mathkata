@@ -145,12 +145,17 @@ class AffineTransform2D {
 
   /// @brief transform a 2D point by this affine transform.
   ///
+  /// If the bottom row is not [0, 0, 1], the result is divided by the
+  /// homogeneous coordinate, as for any projective transform.
+  ///
   /// @param point The point to transform.
   /// @return The transformed point.
   constexpr Vector<T, 2> transformPoint(const Vector<T, 2>& point) const {
-    return Vector<T, 2>(
+    const Vector<T, 2> result(
         matrix_[0] * point.x + matrix_[4] * point.y + matrix_[12],
         matrix_[1] * point.x + matrix_[5] * point.y + matrix_[13]);
+    const T w = matrix_[3] * point.x + matrix_[7] * point.y + matrix_[15];
+    return w == T(1) ? result : result / w;
   }
 
   /// @brief transform a rect and return the axis-aligned bounding box.
@@ -196,20 +201,41 @@ class AffineTransform2D {
     return combine(translation);
   }
 
-  /// @brief Apply a rotation to this transform.
+  /// @brief Apply a rotation in radians to this transform.
   ///
-  /// @param angle_degrees Rotation angle in degrees (counter-clockwise).
+  /// @param angle Rotation angle in radians (counter-clockwise).
   /// @return Reference to this transform for chaining.
-  inline AffineTransform2D& rotate(T angle_degrees) {
-    T radians = angle_degrees * std::numbers::pi_v<T> / T(180);
-    T cos_a = std::cos(radians);
-    T sin_a = std::sin(radians);
+  inline AffineTransform2D& rotateRadians(T angle) {
+    const T cos_a = std::cos(angle);
+    const T sin_a = std::sin(angle);
     AffineTransform2D rotation(cos_a, -sin_a, T(0), sin_a, cos_a, T(0), T(0),
                                T(0), T(1));
     return combine(rotation);
   }
 
-  /// @brief Apply a rotation around a center point to this transform.
+  /// @brief Apply a rotation in radians around a center point.
+  ///
+  /// @param angle Rotation angle in radians (counter-clockwise).
+  /// @param center The center of rotation.
+  /// @return Reference to this transform for chaining.
+  inline AffineTransform2D& rotateRadians(T angle, const Vector<T, 2>& center) {
+    translate(center.x, center.y);
+    rotateRadians(angle);
+    return translate(-center.x, -center.y);
+  }
+
+  /// @brief Apply a rotation in <b>degrees</b> to this transform.
+  ///
+  /// @note Every other angle in mathkata is in radians; use rotateRadians()
+  /// for those.
+  ///
+  /// @param angle_degrees Rotation angle in degrees (counter-clockwise).
+  /// @return Reference to this transform for chaining.
+  inline AffineTransform2D& rotate(T angle_degrees) {
+    return rotateRadians(angle_degrees * std::numbers::pi_v<T> / T(180));
+  }
+
+  /// @brief Apply a rotation in <b>degrees</b> around a center point.
   ///
   /// @param angle_degrees Rotation angle in degrees (counter-clockwise).
   /// @param center The center of rotation.
@@ -263,8 +289,8 @@ class AffineTransform2D {
 
   /// @brief combine this transform with another transform.
   ///
-  /// The other transform is applied after this transform. This is equivalent
-  /// to multiplying the matrices: this = this * other.
+  /// The other transform is applied to points before this transform. This is
+  /// equivalent to multiplying the matrices: this = this * other.
   ///
   /// @param other The transform to combine with.
   /// @return Reference to this transform for chaining.
@@ -272,19 +298,14 @@ class AffineTransform2D {
     const T* a = matrix_;
     const T* b = other.matrix_;
 
-    // multiply the two 4x4 column-major matrices, but since we know the
-    // structure (row 2 is [0,0,1,0], certain elements are always 0 or 1),
-    // we only need to compute the relevant elements of the 3x3 affine
-    // portion embedded in the 4x4.
-    T new00 = a[0] * b[0] + a[4] * b[1];
-    T new01 = a[0] * b[4] + a[4] * b[5];
-    T new02 = a[0] * b[12] + a[4] * b[13] + a[12];
-    T new10 = a[1] * b[0] + a[5] * b[1];
-    T new11 = a[1] * b[4] + a[5] * b[5];
-    T new12 = a[1] * b[12] + a[5] * b[13] + a[13];
-
-    // For a standard affine transform, the bottom row is [0, 0, 1].
-    // We preserve it through multiplication.
+    // Multiply the 3x3 matrices embedded in the 4x4 column-major storage. The
+    // third row and column of the 4x4 are always those of the identity.
+    T new00 = a[0] * b[0] + a[4] * b[1] + a[12] * b[3];
+    T new01 = a[0] * b[4] + a[4] * b[5] + a[12] * b[7];
+    T new02 = a[0] * b[12] + a[4] * b[13] + a[12] * b[15];
+    T new10 = a[1] * b[0] + a[5] * b[1] + a[13] * b[3];
+    T new11 = a[1] * b[4] + a[5] * b[5] + a[13] * b[7];
+    T new12 = a[1] * b[12] + a[5] * b[13] + a[13] * b[15];
     T new20 = a[3] * b[0] + a[7] * b[1] + a[15] * b[3];
     T new21 = a[3] * b[4] + a[7] * b[5] + a[15] * b[7];
     T new22 = a[3] * b[12] + a[7] * b[13] + a[15] * b[15];
