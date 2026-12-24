@@ -9,7 +9,7 @@ if(MATHKATA_SOURCE_DIR)
     message(FATAL_ERROR "Unit tests must be off for subprojects.")
   endif()
 else()
-  find_package(mathkata 4 REQUIRED)
+  find_package(mathkata 5 REQUIRED)
 endif()
 
 add_executable(package_test package_test.cpp)

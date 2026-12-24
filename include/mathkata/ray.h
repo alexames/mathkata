@@ -78,6 +78,17 @@ struct Ray {
     return origin + direction * t;
   }
 
+  /// @brief Find the point of the ray that is nearest to another point.
+  ///
+  /// @param point The point to search from.
+  /// @return The nearest point, which is the origin if @p point is behind it or
+  ///         the direction is zero.
+  constexpr Vector<T, Dims> closestPoint(const Vector<T, Dims>& point) const {
+    const T along = Vector<T, Dims>::dotProduct(point - origin, direction);
+    if (!(along > static_cast<T>(0))) return origin;
+    return pointAt(along / direction.lengthSquared());
+  }
+
   /// The origin point of the ray.
   Vector<T, Dims> origin;
 
@@ -170,6 +181,16 @@ struct Line {
   /// @param t The parameter value.
   /// @return The point at parameter t.
   constexpr Vector<T, Dims> pointAt(T t) const { return point + direction * t; }
+
+  /// @brief Find the point of the line that is nearest to another point.
+  ///
+  /// @pre The direction must not be zero. It does not have to be normalized.
+  /// @param other The point to search from.
+  /// @return The nearest point on the line.
+  constexpr Vector<T, Dims> closestPoint(const Vector<T, Dims>& other) const {
+    return pointAt(Vector<T, Dims>::dotProduct(other - point, direction)
+                   / direction.lengthSquared());
+  }
 
   /// A point on the line.
   Vector<T, Dims> point;

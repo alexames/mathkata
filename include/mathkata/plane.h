@@ -16,6 +16,7 @@
 #ifndef MATHKATA_PLANE_H_
 #define MATHKATA_PLANE_H_
 
+#include "mathkata/matrix.h"
 #include "mathkata/vector.h"
 
 namespace mathkata {
@@ -131,6 +132,26 @@ struct Plane {
   ///
   /// @return A new Plane with negated normal and distance.
   constexpr Plane<T> flipped() const { return Plane<T>(-normal, -distance); }
+
+  /// @brief Return the same plane with a normal of length 1.
+  ///
+  /// @pre The normal must not be zero.
+  inline Plane<T> normalized() const {
+    const T length = normal.length();
+    return Plane<T>(normal / length, distance / length);
+  }
+
+  /// @brief Calculate this plane after a transformation.
+  ///
+  /// @pre The matrix must be invertible.
+  /// @param m Matrix to transform the points of the plane with. It may scale
+  ///        non-uniformly.
+  /// @return The transformed plane, with a normal of length 1.
+  inline Plane<T> transformed(const Matrix<T, 4>& m) const {
+    // A plane is a row vector, so it is multiplied by the inverse.
+    return Plane<T>(m.inverse().transpose() * Vector<T, 4>(normal, distance))
+        .normalized();
+  }
 };
 /// @}
 

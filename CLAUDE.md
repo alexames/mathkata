@@ -24,7 +24,7 @@ archived [MathFu](https://github.com/google/mathfu). The repository is
 | `triangle.h` | `Triangle<T, D>` (3 corners) |
 | `oriented_box.h` | `OrientedBox<T>` (center + extents + rotation) |
 | `affine_transform_2d.h` | `AffineTransform2D<T>` (3x3 stored as 4x4) |
-| `intersections.h` | Free functions for intersection tests |
+| `intersections.h` | Free functions for intersection tests, and `raycast()` for hits with normals |
 | `glsl_mappings.h` | GLSL-style aliases (`vec2`, `mat4`, etc.) |
 | `hlsl_mappings.h` | HLSL-style aliases (`float4x4`, etc.) |
 | `constants.h` | Common math constants |
@@ -177,7 +177,7 @@ is enabled:
 - `<name>_simd_no_padding_tests` - SIMD + no padding
 - `<name>_no_simd_tests` - SIMD disabled
 
-This runs 4772 tests across 21 test modules. ctest can report more, because some
+This runs 4956 tests across 22 test modules. ctest can report more, because some
 CMake versions (3.31.0, for one) register a test twice.
 
 `package_test/` is a separate project that checks the installed CMake package.

@@ -97,6 +97,17 @@ The rotation of PI / 2 radians around the X-axis can also be achieved with:
             mathkata::vec3(mathkata::kPi / 2.0f, 0.0f, 0.0f));
 ~~~
 
+The rotation about the x axis is applied first, then y, then z. Pass a
+[EulerOrder](@ref mathkata::EulerOrder) to use another order:
+
+~~~{.cpp}
+    // Angles are always given for the x, y and z axes, in that order.
+    const mathkata::vec3 angles(0.1f, 0.2f, 0.3f);
+    mathkata::Quaternion<float> quaternion =
+        mathkata::Quaternion<float>::fromEulerAngles(
+            angles, mathkata::EulerOrder::kZYX);
+~~~
+
 Similarly, a quaternion can be constructed from an existing rotation matrix
 using:
 

@@ -17,6 +17,7 @@
 #define MATHKATA_COLOR_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "mathkata/vector.h"
@@ -69,6 +70,35 @@ struct Color {
   /// @return The corresponding Color.
   static constexpr Color fromNormalized(const Vector<float, 4>& v) {
     return Color(toByte(v[0]), toByte(v[1]), toByte(v[2]), toByte(v[3]));
+  }
+
+  /// @brief Convert this sRGB color to linear light.
+  ///
+  /// Do lighting and blending with linear values.
+  ///
+  /// @return Red, green and blue in linear light from 0 to 1, and the alpha,
+  ///         which is always linear.
+  inline Vector<float, 4> toLinear() const {
+    const auto decode = [](float value) {
+      return value <= 0.04045f ? value / 12.92f
+                               : std::pow((value + 0.055f) / 1.055f, 2.4f);
+    };
+    const Vector<float, 4> v = toNormalized();
+    return Vector<float, 4>(decode(v[0]), decode(v[1]), decode(v[2]), v[3]);
+  }
+
+  /// @brief Create an sRGB color from linear light. This undoes toLinear().
+  ///
+  /// @param v Linear red, green and blue, and alpha. Values are clamped to
+  ///        [0, 1].
+  static inline Color fromLinear(const Vector<float, 4>& v) {
+    const auto encode = [](float value) {
+      return value <= 0.0031308f
+                 ? value * 12.92f
+                 : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
+    };
+    return fromNormalized(
+        Vector<float, 4>(encode(v[0]), encode(v[1]), encode(v[2]), v[3]));
   }
 
   /// @brief Add a color to this color with clamping.
@@ -168,6 +198,20 @@ constexpr Color operator*(const Color& lhs, const Color& rhs) {
   Color result = lhs;
   result *= rhs;
   return result;
+}
+
+/// @brief Interpolate between two colors, including their alpha.
+///
+/// This blends the sRGB values directly. For blending that matches light, use
+/// toLinear(), Vector::lerp() and fromLinear().
+///
+/// @param a Color for a @p percent of 0.
+/// @param b Color for a @p percent of 1.
+/// @param percent Value between 0 and 1.
+/// @return The interpolated color.
+constexpr Color lerp(const Color& a, const Color& b, float percent) {
+  return Color::fromNormalized(
+      Vector<float, 4>::lerp(a.toNormalized(), b.toNormalized(), percent));
 }
 
 /// @brief Check if two colors are identical.

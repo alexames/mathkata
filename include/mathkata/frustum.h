@@ -16,12 +16,15 @@
 #ifndef MATHKATA_FRUSTUM_H_
 #define MATHKATA_FRUSTUM_H_
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <utility>
 
 #include "mathkata/aabb.h"
+#include "mathkata/capsule.h"
 #include "mathkata/matrix.h"
+#include "mathkata/oriented_box.h"
 #include "mathkata/plane.h"
 #include "mathkata/sphere.h"
 
@@ -217,6 +220,67 @@ struct Frustum {
       }
     }
     return true;
+  }
+
+  /// @brief Test whether an oriented box intersects the frustum.
+  ///
+  /// Like intersectsAABB(), this can return true for a box that is outside but
+  /// not behind any single plane.
+  ///
+  /// @param box The box to test.
+  /// @return false if the box is certainly outside of the frustum.
+  constexpr bool intersectsOrientedBox(const OrientedBox<T>& box) const {
+    const Matrix<T, 3> axes = box.rotation.toMatrix();
+    for (int i = 0; i < kPlaneCount; ++i) {
+      T reach = static_cast<T>(0);
+      for (int j = 0; j < 3; ++j) {
+        const T along =
+            Vector<T, 3>::dotProduct(planes[i].normal, axes.getColumn(j));
+        reach += (along < static_cast<T>(0) ? -along : along) * box.extents[j];
+      }
+      if (planes[i].signedDistance(box.center) < -reach) return false;
+    }
+    return true;
+  }
+
+  /// @brief Test whether a capsule intersects the frustum.
+  ///
+  /// Like intersectsSphere(), this can return true for a capsule that is
+  /// outside but not behind any single plane.
+  ///
+  /// @param capsule The capsule to test.
+  /// @return false if the capsule is certainly outside of the frustum.
+  constexpr bool intersectsCapsule(const Capsule<T, 3>& capsule) const {
+    for (int i = 0; i < kPlaneCount; ++i) {
+      if (planes[i].signedDistance(capsule.start) < -capsule.radius
+          && planes[i].signedDistance(capsule.end) < -capsule.radius) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// @brief Calculate the corners of the frustum.
+  ///
+  /// @pre The frustum must have a far plane. The far corners of an infinite
+  ///      projection are not finite.
+  /// @return The near corners, then the far corners. Both are in the order
+  ///         left bottom, right bottom, right top, left top.
+  constexpr std::array<Vector<T, 3>, 8> corners() const {
+    const auto corner = [this](FrustumPlane depth, FrustumPlane side,
+                               FrustumPlane height) {
+      const Plane<T>& a = planes[depth];
+      const Plane<T>& b = planes[side];
+      const Plane<T>& c = planes[height];
+      const Vector<T, 3> bc = cross(b.normal, c.normal);
+      return (bc * a.distance + cross(c.normal, a.normal) * b.distance
+              + cross(a.normal, b.normal) * c.distance)
+             / -dot(a.normal, bc);
+    };
+    return {corner(kNear, kLeft, kBottom), corner(kNear, kRight, kBottom),
+            corner(kNear, kRight, kTop),   corner(kNear, kLeft, kTop),
+            corner(kFar, kLeft, kBottom),  corner(kFar, kRight, kBottom),
+            corner(kFar, kRight, kTop),    corner(kFar, kLeft, kTop)};
   }
 
   /// @brief Get a specific frustum plane.

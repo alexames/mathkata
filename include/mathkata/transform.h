@@ -267,6 +267,29 @@ struct Transform {
     return Transform<T>(new_position, new_rotation, new_scale);
   }
 
+  /// @brief Compose this transform with another transform (in-place).
+  ///
+  /// The right-hand side transform is applied first. See operator*().
+  constexpr Transform<T>& operator*=(const Transform<T>& rhs) {
+    return *this = *this * rhs;
+  }
+
+  /// @brief Interpolate between two transforms.
+  ///
+  /// The position and scale change linearly. The rotation takes the shortest
+  /// way at a constant speed.
+  ///
+  /// @param a Transform for a @p percent of 0.
+  /// @param b Transform for a @p percent of 1.
+  /// @param percent Value between 0 and 1.
+  /// @return The interpolated transform.
+  static inline Transform<T> lerp(const Transform<T>& a, const Transform<T>& b,
+                                  T percent) {
+    return Transform<T>(Vector<T, 3>::lerp(a.position, b.position, percent),
+                        Quaternion<T>::slerp(a.rotation, b.rotation, percent),
+                        Vector<T, 3>::lerp(a.scale, b.scale, percent));
+  }
+
   /// @brief Returns the identity transform.
   ///
   /// @return Transform with zero position, identity rotation, and unit scale.

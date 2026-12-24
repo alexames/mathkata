@@ -16,6 +16,9 @@
 #ifndef MATHKATA_AABB_H_
 #define MATHKATA_AABB_H_
 
+#include <limits>
+#include <span>
+
 #include "mathkata/matrix.h"
 #include "mathkata/vector.h"
 
@@ -93,6 +96,30 @@ struct AABB {
   static constexpr AABB<T, N> fromCenterExtents(const Vector<T, N>& center,
                                                 const Vector<T, N>& extents) {
     return AABB<T, N>(center - extents, center + extents);
+  }
+
+  /// @brief Create an AABB that contains no points.
+  ///
+  /// Use it as the start value when growing a box with expand() or merge().
+  static constexpr AABB<T, N> empty() {
+    using Limits = std::numeric_limits<T>;
+    if constexpr (Limits::has_infinity) {
+      return AABB<T, N>(Vector<T, N>(Limits::infinity()),
+                        Vector<T, N>(-Limits::infinity()));
+    } else {
+      return AABB<T, N>(Vector<T, N>(Limits::max()),
+                        Vector<T, N>(Limits::lowest()));
+    }
+  }
+
+  /// @brief Create the smallest AABB that contains every one of some points.
+  ///
+  /// @param points The points to contain.
+  /// @return The bounding box, which is empty() if there are no points.
+  static constexpr AABB<T, N> fromPoints(std::span<const Vector<T, N>> points) {
+    AABB<T, N> result = empty();
+    for (const Vector<T, N>& point : points) result.expand(point);
+    return result;
   }
 
   /// @brief Calculate the center point of the bounding box.

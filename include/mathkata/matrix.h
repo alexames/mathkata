@@ -244,6 +244,15 @@ class Matrix {
   constexpr Matrix<T, Rows, Cols>& operator=(const Matrix<T, Rows, Cols>& m) =
       default;
 
+  /// @brief Construct a Matrix from a Matrix with another element type.
+  ///
+  /// @param m Matrix to convert each element of.
+  template <typename U>
+  explicit constexpr Matrix(const Matrix<U, Rows, Cols>& m)
+      : Matrix(UninitializedTag{}) {
+    MATHKATA_MAT_OPERATION((data_[i] = Vector<T, Rows>(m.getColumn(i))));
+  }
+
   /// @brief Construct a Matrix from a single float.
   ///
   /// @param s Scalar value used to initialize each element of the matrix.
@@ -341,6 +350,26 @@ class Matrix {
     data_[1] = Vector<T, Rows>(s01, s11, s21, s31);
     data_[2] = Vector<T, Rows>(s02, s12, s22, s32);
     data_[3] = Vector<T, Rows>(s03, s13, s23, s33);
+  }
+
+  /// @brief Create a Matrix with 2 columns from its columns.
+  constexpr Matrix(const Vector<T, Rows>& column0,
+                   const Vector<T, Rows>& column1)
+    requires(Cols == 2)
+      : Matrix(UninitializedTag{}) {
+    data_[0] = column0;
+    data_[1] = column1;
+  }
+
+  /// @brief Create a Matrix with 3 columns from its columns.
+  constexpr Matrix(const Vector<T, Rows>& column0,
+                   const Vector<T, Rows>& column1,
+                   const Vector<T, Rows>& column2)
+    requires(Cols == 3)
+      : Matrix(UninitializedTag{}) {
+    data_[0] = column0;
+    data_[1] = column1;
+    data_[2] = column2;
   }
 
   /// @brief Create 4x4 Matrix from 4, 4 element vectors.
@@ -2029,6 +2058,54 @@ inline Matrix<T, 3> normalMatrix(const Matrix<T, 4>& m) {
 /// Since the last row ('w' row) of an affine transformation is fixed,
 /// this data type only includes the variable information for the transform.
 typedef Matrix<float, 4, 3> AffineTransform;
+
+/// @brief Combine two affine transforms stored like AffineTransform.
+///
+/// @param a Transform to apply last.
+/// @param b Transform to apply first.
+/// @return The same as multiplying the 4x4 matrices.
+template <class T>
+constexpr Matrix<T, 4, 3> affineMultiply(const Matrix<T, 4, 3>& a,
+                                         const Matrix<T, 4, 3>& b) {
+  return Matrix<T, 4>::toAffineTransform(
+      Matrix<T, 4>::fromAffineTransform(a)
+      * Matrix<T, 4>::fromAffineTransform(b));
+}
+
+/// @brief Apply an affine transform stored like AffineTransform to a point.
+template <class T>
+constexpr Vector<T, 3> affineTransformPoint(const Matrix<T, 4, 3>& m,
+                                            const Vector<T, 3>& point) {
+  // Each column holds one row of the transform.
+  const Vector<T, 4> p(point, T(1));
+  return Vector<T, 3>(dotProductHelper(m.getColumn(0), p),
+                      dotProductHelper(m.getColumn(1), p),
+                      dotProductHelper(m.getColumn(2), p));
+}
+
+/// @brief Invert an affine transform stored like AffineTransform.
+///
+/// @param m Transform to invert.
+/// @param inverse Receives the inverse; not written if there is none.
+/// @return false if the determinant is zero or not finite.
+template <class T>
+inline bool affineInverse(const Matrix<T, 4, 3>& m,
+                          Matrix<T, 4, 3>* const inverse) {
+  const Matrix<T, 3> linear = Matrix<T, 3>(
+      m.getColumn(0).xyz(), m.getColumn(1).xyz(), m.getColumn(2).xyz());
+  // This is the transpose of the inverse, so its columns are rows as well.
+  auto rows = Matrix<T, 3>::uninitialized();
+  if (!inverseHelper(linear, &rows, T(0), T(0))) return false;
+  const Vector<T, 3> translation(m(3, 0), m(3, 1), m(3, 2));
+  *inverse = Matrix<T, 4, 3>(
+      Vector<T, 4>(rows.getColumn(0),
+                   -dotProductHelper(rows.getColumn(0), translation)),
+      Vector<T, 4>(rows.getColumn(1),
+                   -dotProductHelper(rows.getColumn(1), translation)),
+      Vector<T, 4>(rows.getColumn(2),
+                   -dotProductHelper(rows.getColumn(2), translation)));
+  return true;
+}
 /// @}
 
 }  // namespace mathkata

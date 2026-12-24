@@ -17,6 +17,8 @@
 #ifndef MATHKATA_QUATERNION_H_
 #define MATHKATA_QUATERNION_H_
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -32,6 +34,12 @@
 /// Matrix and Vector classes.
 
 namespace mathkata {
+
+/// @brief Order in which Euler angles are applied.
+///
+/// kXYZ rotates about the x axis first, then y, then z. The axes do not move
+/// with the object. For axes that do move with it, reverse the order.
+enum class EulerOrder { kXYZ, kXZY, kYXZ, kYZX, kZXY, kZYX };
 
 /// @addtogroup mathkata_quaternion
 /// @{
@@ -355,6 +363,8 @@ class Quaternion {
 
   /// @brief Convert this Quaternion to 3 Euler Angles.
   ///
+  /// The angles are for EulerOrder::kXYZ, the same as in fromEulerAngles().
+  ///
   /// @return 3-dimensional Vector where each element is a angle of rotation
   /// (in radians) around the x, y, and z axes.
   inline Vector<T, 3> toEulerAngles() const {
@@ -422,6 +432,9 @@ class Quaternion {
 
   /// @brief Create a quaternion from 3 euler angles.
   ///
+  /// The rotation about the x axis is applied first, then y, then z, which is
+  /// EulerOrder::kXYZ.
+  ///
   /// @param angles 3-dimensional Vector where each element contains an
   /// angle in radians to rotate by about the x, y and z axes.
   /// @return Quaternion containing the result.
@@ -439,6 +452,88 @@ class Quaternion {
                          sinx * cosy * cosz - cosx * siny * sinz,
                          cosx * siny * cosz + sinx * cosy * sinz,
                          cosx * cosy * sinz - sinx * siny * cosz);
+  }
+
+  /// @brief Create a quaternion from 3 Euler angles in a given order.
+  ///
+  /// @param angles Angle in radians about the x, y and z axes, in that order
+  ///        whichever order they are applied in.
+  /// @param order The order to apply them in.
+  /// @return Quaternion containing the result.
+  static Quaternion<T> fromEulerAngles(const Vector<T, 3>& angles,
+                                       EulerOrder order) {
+    Quaternion<T> result(T(1), T(0), T(0), T(0));
+    for (const int axis : eulerAxes(order)) {
+      const T half = angles[axis] / T(2);
+      Quaternion<T> step(std::cos(half), T(0), T(0), T(0));
+      step[axis + 1] = std::sin(half);
+      result = step * result;
+    }
+    return result;
+  }
+
+  /// @brief Convert this Quaternion to 3 Euler angles in a given order.
+  ///
+  /// When the second angle is +-90 degrees, only the sum or difference of the
+  /// other two is defined, so the first one is set to 0.
+  ///
+  /// @param order The order that the angles will be applied in.
+  /// @return Angle in radians about the x, y and z axes, in that order.
+  inline Vector<T, 3> toEulerAngles(EulerOrder order) const {
+    const std::array<int, 3> axes = eulerAxes(order);
+    const int i = axes[0];
+    const int j = axes[1];
+    const int k = axes[2];
+    const T sign = (i + 1) % 3 == j ? T(1) : T(-1);
+    const Matrix<T, 3> m = toMatrix();
+    const T cos2 = m(k, j) * m(k, j) + m(k, k) * m(k, k);
+    Vector<T, 3> angles(T(0), T(0), T(0));
+    angles[j] = std::atan2(-sign * m(k, i), std::sqrt(cos2));
+    // Below this, the elements that the other angles come from are mostly
+    // rounding error.
+    if (cos2 < static_cast<T>(16) * std::numeric_limits<T>::epsilon()) {
+      angles[k] = std::atan2(-sign * m(i, j), m(j, j));
+    } else {
+      angles[i] = std::atan2(sign * m(k, j), m(k, k));
+      angles[k] = std::atan2(sign * m(j, i), m(i, i));
+    }
+    return angles;
+  }
+
+  /// @brief Calculate the angle of the rotation between two orientations.
+  ///
+  /// @param q1 First orientation. Must be a unit quaternion.
+  /// @param q2 Second orientation. Must be a unit quaternion.
+  /// @return Angle in radians, from 0 to pi.
+  static inline T angle(const Quaternion<T>& q1, const Quaternion<T>& q2) {
+    // q2 and -q2 are the same rotation; use the one nearer to q1. The angle
+    // between the 4D vectors is half of the angle of the rotation.
+    const T difference = (q1.data_ - q2.data_).length();
+    const T sum = (q1.data_ + q2.data_).length();
+    return T(4)
+           * std::atan2(std::min(difference, sum), std::max(difference, sum));
+  }
+
+  /// @brief Split this rotation into a twist about an axis and the rest.
+  ///
+  /// The twist is applied first: <code>*this == swing * twist</code>. The swing
+  /// has no rotation about the axis.
+  ///
+  /// @pre This must be a unit quaternion.
+  /// @param axis Axis to twist about. Must be normalized.
+  /// @param swing Receives the rotation that moves the axis.
+  /// @param twist Receives the rotation about the axis. It is the identity if
+  ///        the axis gets reversed, which leaves the twist undefined.
+  inline void toSwingTwist(const Vector<T, 3>& axis, Quaternion<T>* swing,
+                           Quaternion<T>* twist) const {
+    const Vector<T, 3> along = axis * Vector<T, 3>::dotProduct(vector(), axis);
+    const Vector<T, 4> projected(data_[0], along[0], along[1], along[2]);
+    *twist = Quaternion<T>(projected.lengthSquared()
+                                   > std::numeric_limits<T>::epsilon()
+                                         * std::numeric_limits<T>::epsilon()
+                               ? projected.normalized()
+                               : Vector<T, 4>(T(1), T(0), T(0), T(0)));
+    *swing = *this * twist->conjugate();
   }
 
   /// @brief Create a quaternion from 3 euler angles.
@@ -731,6 +826,25 @@ class Quaternion {
   ///
   /// The layout is [scalar, x, y, z].
   explicit constexpr Quaternion(const Vector<T, 4>& data) : data_(data) {}
+
+  /// @brief The axes of an EulerOrder, from first to last applied.
+  static constexpr std::array<int, 3> eulerAxes(EulerOrder order) {
+    switch (order) {
+      case EulerOrder::kXZY:
+        return {0, 2, 1};
+      case EulerOrder::kYXZ:
+        return {1, 0, 2};
+      case EulerOrder::kYZX:
+        return {1, 2, 0};
+      case EulerOrder::kZXY:
+        return {2, 0, 1};
+      case EulerOrder::kZYX:
+        return {2, 1, 0};
+      case EulerOrder::kXYZ:
+        break;
+    }
+    return {0, 1, 2};
+  }
 
   /// @brief Shared implementation for rotateFromTo variants.
   ///

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "mathkata/aabb.h"
@@ -480,6 +481,414 @@ template <class T>
 constexpr bool orientedBoxIntersectsOrientedBox(const OrientedBox<T>& a,
                                                 const OrientedBox<T>& b) {
   return a.intersects(b);
+}
+
+/// @brief Test whether a plane passes through or touches a sphere.
+template <class T>
+inline bool planeIntersectsSphere(const Plane<T>& plane,
+                                  const Sphere<T, 3>& sphere) {
+  return std::abs(plane.signedDistance(sphere.center))
+         <= sphere.radius * plane.normal.length();
+}
+
+/// @brief Test whether a plane passes through or touches an AABB.
+template <class T>
+constexpr bool planeIntersectsAABB(const Plane<T>& plane,
+                                   const AABB<T, 3>& aabb) {
+  if (aabb.isEmpty()) {
+    return false;
+  }
+  const T distance = plane.signedDistance(aabb.center());
+  const T reach = dot(abs(plane.normal), aabb.extents());
+  return distance <= reach && -distance <= reach;
+}
+
+/// @brief Test whether a plane passes through or touches an oriented box.
+template <class T>
+constexpr bool planeIntersectsOrientedBox(const Plane<T>& plane,
+                                          const OrientedBox<T>& box) {
+  // Only the direction of the normal and the distance to the center change.
+  return planeIntersectsAABB(
+      Plane<T>(box.rotation.inverse().rotate(plane.normal),
+               plane.signedDistance(box.center)),
+      box.localBounds());
+}
+
+/// @brief Test whether a triangle and an AABB overlap or touch.
+///
+/// @param triangle The triangle to test. Its corners may be on one line.
+/// @param aabb The AABB to test against. An empty one overlaps nothing.
+/// @return true if they overlap. Rounding can make shapes that are only just
+///         apart count as touching.
+template <class T>
+constexpr bool triangleIntersectsAABB(const Triangle<T, 3>& triangle,
+                                      const AABB<T, 3>& aabb) {
+  if (aabb.isEmpty()) {
+    return false;
+  }
+  // Two convex shapes are apart if and only if some axis separates them. Only
+  // the face normals and the products of the edges can do so here.
+  const Vector<T, 3> half = aabb.extents();
+  const Vector<T, 3> center = aabb.center();
+  const Vector<T, 3> a = triangle.a - center;
+  const Vector<T, 3> b = triangle.b - center;
+  const Vector<T, 3> c = triangle.c - center;
+  const Vector<T, 3> largest =
+      half + Vector<T, 3>::max(abs(a), Vector<T, 3>::max(abs(b), abs(c)));
+  const auto separates = [&](const Vector<T, 3>& axis) {
+    const Vector<T, 3> size = abs(axis);
+    // Parallel edges give an axis that is all rounding error; the margin stops
+    // it from separating shapes that overlap.
+    const T reach = dot(half, size)
+                    + static_cast<T>(16) * std::numeric_limits<T>::epsilon()
+                          * dot(largest, size);
+    const T pa = dot(a, axis);
+    const T pb = dot(b, axis);
+    const T pc = dot(c, axis);
+    return std::min({pa, pb, pc}) > reach || std::max({pa, pb, pc}) < -reach;
+  };
+  const Vector<T, 3> edges[3] = {b - a, c - b, a - c};
+  if (separates(cross(edges[0], edges[1]))) {
+    return false;
+  }
+  const Matrix<T, 3> axes = Matrix<T, 3>::identity();
+  for (int i = 0; i < 3; ++i) {
+    if (separates(axes.getColumn(i))) {
+      return false;
+    }
+    for (const Vector<T, 3>& edge : edges) {
+      if (separates(cross(axes.getColumn(i), edge))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/// @brief Test whether a triangle and an oriented box overlap or touch.
+template <class T>
+constexpr bool triangleIntersectsOrientedBox(const Triangle<T, 3>& triangle,
+                                             const OrientedBox<T>& box) {
+  return triangleIntersectsAABB(
+      Triangle<T, 3>(box.toLocal(triangle.a), box.toLocal(triangle.b),
+                     box.toLocal(triangle.c)),
+      box.localBounds());
+}
+
+/// @brief Calculate the squared distance between a line segment and an AABB.
+///
+/// @pre The AABB must not be empty.
+/// @param segment The segment. It may have no length.
+/// @param aabb The AABB, which is solid.
+/// @return Squared distance between the nearest points; 0 if they overlap.
+template <class T, int N>
+constexpr T segmentAABBDistanceSquared(const LineSegment<T, N>& segment,
+                                       const AABB<T, N>& aabb) {
+  const T zero = static_cast<T>(0);
+  const T one = static_cast<T>(1);
+  const Vector<T, N> direction = segment.end - segment.start;
+  const auto squared_at = [&](T t) {
+    const Vector<T, N> p = segment.start + direction * t;
+    return Vector<T, N>::distanceSquared(p, aabb.closestPoint(p));
+  };
+  // Half of the derivative of the squared distance. It never decreases, and it
+  // is linear between the places where the segment crosses a side of a slab.
+  const auto slope_at = [&](T t) {
+    const Vector<T, N> p = segment.start + direction * t;
+    return dot(p - aabb.closestPoint(p), direction);
+  };
+  T low = zero;
+  T high = one;
+  T low_slope = slope_at(zero);
+  T high_slope = slope_at(one);
+  if (low_slope >= zero) {
+    return squared_at(zero);
+  }
+  if (high_slope <= zero) {
+    return squared_at(one);
+  }
+  // Find the linear piece that contains the minimum, where the slope is zero.
+  for (int i = 0; i < N; ++i) {
+    if (direction[i] == zero) {
+      continue;
+    }
+    for (const T side : {aabb.min[i], aabb.max[i]}) {
+      const T t = (side - segment.start[i]) / direction[i];
+      if (!(t > low && t < high)) {
+        continue;
+      }
+      const T slope = slope_at(t);
+      if (slope == zero) {
+        return squared_at(t);
+      }
+      if (slope < zero) {
+        low = t;
+        low_slope = slope;
+      } else {
+        high = t;
+        high_slope = slope;
+      }
+    }
+  }
+  return squared_at(low
+                    + (high - low) * (low_slope / (low_slope - high_slope)));
+}
+
+/// @brief Test whether a capsule and an AABB overlap or touch.
+template <class T, int N>
+constexpr bool capsuleIntersectsAABB(const Capsule<T, N>& capsule,
+                                     const AABB<T, N>& aabb) {
+  return !aabb.isEmpty()
+         && segmentAABBDistanceSquared(
+                LineSegment<T, N>(capsule.start, capsule.end), aabb)
+                <= capsule.radius * capsule.radius;
+}
+
+/// @brief Test whether a capsule and an oriented box overlap or touch.
+template <class T>
+constexpr bool capsuleIntersectsOrientedBox(const Capsule<T, 3>& capsule,
+                                            const OrientedBox<T>& box) {
+  return capsuleIntersectsAABB(
+      Capsule<T, 3>(box.toLocal(capsule.start), box.toLocal(capsule.end),
+                    capsule.radius),
+      box.localBounds());
+}
+
+/// @cond MATHKATA_INTERNAL
+/// @brief Turn the result of a ray test into that of a segment test.
+template <class T>
+constexpr bool segmentHitHelper(bool hit, T t, T* t_out) {
+  if (!hit || t > static_cast<T>(1)) {
+    return false;
+  }
+  if (t_out) {
+    *t_out = t;
+  }
+  return true;
+}
+
+/// @brief Create a ray for which t = 1 is the end of the segment.
+template <class T, int N>
+constexpr Ray<T, N> segmentRayHelper(const LineSegment<T, N>& segment) {
+  return Ray<T, N>(segment.start, segment.end - segment.start);
+}
+/// @endcond
+
+/// @brief Test whether a line segment hits a sphere.
+///
+/// @param segment The segment to test.
+/// @param sphere The sphere to test against. It is solid, unlike in
+///        rayIntersectsSphere(), so a segment inside of it is a hit.
+/// @param t_out If non-null, receives where the first hit is: 0 at the start of
+///        the segment and 1 at the end.
+/// @return true if any part of the segment is on or inside the sphere.
+template <class T, int N>
+inline bool segmentIntersectsSphere(const LineSegment<T, N>& segment,
+                                    const Sphere<T, N>& sphere,
+                                    T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit =
+      sphere.contains(segment.start)
+      || rayIntersectsSphere(segmentRayHelper(segment), sphere, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Test whether a line segment hits an AABB, which is solid.
+///
+/// See segmentIntersectsSphere() for the parameters.
+template <class T, int N>
+inline bool segmentIntersectsAABB(const LineSegment<T, N>& segment,
+                                  const AABB<T, N>& aabb, T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit = rayIntersectsAABB(segmentRayHelper(segment), aabb, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Test whether a line segment hits an oriented box, which is solid.
+///
+/// See segmentIntersectsSphere() for the parameters.
+template <class T>
+inline bool segmentIntersectsOrientedBox(const LineSegment<T, 3>& segment,
+                                         const OrientedBox<T>& box,
+                                         T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit = rayIntersectsOrientedBox(segmentRayHelper(segment), box, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Test whether a line segment hits a capsule, which is solid.
+///
+/// See segmentIntersectsSphere() for the parameters.
+template <class T, int N>
+inline bool segmentIntersectsCapsule(const LineSegment<T, N>& segment,
+                                     const Capsule<T, N>& capsule,
+                                     T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit = rayIntersectsCapsule(segmentRayHelper(segment), capsule, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Test whether a line segment crosses a plane.
+///
+/// A segment that is parallel to the plane never does, even if it is on it. See
+/// segmentIntersectsSphere() for the parameters.
+template <class T>
+inline bool segmentIntersectsPlane(const LineSegment<T, 3>& segment,
+                                   const Plane<T>& plane, T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit = rayIntersectsPlane(segmentRayHelper(segment), plane, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Test whether a line segment crosses a triangle, from either side.
+///
+/// A segment that is parallel to the triangle never does, even if it is on it.
+/// See segmentIntersectsSphere() for the parameters.
+template <class T>
+inline bool segmentIntersectsTriangle(const LineSegment<T, 3>& segment,
+                                      const Triangle<T, 3>& triangle,
+                                      T* t_out = nullptr) {
+  T t = static_cast<T>(0);
+  const bool hit =
+      rayIntersectsTriangle(segmentRayHelper(segment), triangle, &t);
+  return segmentHitHelper(hit, t, t_out);
+}
+
+/// @brief Where a ray hits a shape.
+template <class T, int N>
+struct RayHit {
+  /// Parameter of the hit point, for Ray::pointAt().
+  T t;
+  /// Direction that the surface faces, with a length of 1. It is zero if the
+  /// ray starts inside of a solid shape, where there is no surface.
+  Vector<T, N> normal;
+};
+
+/// @brief Find where a ray hits a sphere, and the surface normal.
+///
+/// @param ray The ray to test.
+/// @param sphere The sphere to test against. As in rayIntersectsSphere(), a ray
+///        that starts inside hits it where it leaves.
+/// @return The nearest hit, or nothing. The normal points away from the center.
+template <class T, int N>
+inline std::optional<RayHit<T, N>> raycast(const Ray<T, N>& ray,
+                                           const Sphere<T, N>& sphere) {
+  T t = static_cast<T>(0);
+  if (!rayIntersectsSphere(ray, sphere, &t)) {
+    return std::nullopt;
+  }
+  return RayHit<T, N>{t, normalizedOr(ray.pointAt(t) - sphere.center,
+                                      Vector<T, N>(static_cast<T>(0)))};
+}
+
+/// @brief Find where a ray hits an AABB, and the surface normal.
+///
+/// @param ray The ray to test.
+/// @param aabb The AABB to test against, which is solid.
+/// @return The nearest hit, or nothing.
+template <class T, int N>
+inline std::optional<RayHit<T, N>> raycast(const Ray<T, N>& ray,
+                                           const AABB<T, N>& aabb) {
+  T t = static_cast<T>(0);
+  if (!rayIntersectsAABB(ray, aabb, &t)) {
+    return std::nullopt;
+  }
+  // The ray enters the box through the slab that it enters last.
+  RayHit<T, N> hit{t, Vector<T, N>(static_cast<T>(0))};
+  T last_entry = static_cast<T>(0);
+  int side = -1;
+  for (int i = 0; i < N; ++i) {
+    const T direction = ray.direction[i];
+    if (std::abs(direction) < std::numeric_limits<T>::min()) {
+      continue;
+    }
+    const bool forward = direction > static_cast<T>(0);
+    const T entry =
+        ((forward ? aabb.min[i] : aabb.max[i]) - ray.origin[i]) / direction;
+    if (entry >= last_entry) {
+      last_entry = entry;
+      side = i;
+    }
+  }
+  if (side >= 0) {
+    hit.normal[side] =
+        static_cast<T>(ray.direction[side] > static_cast<T>(0) ? -1 : 1);
+  }
+  return hit;
+}
+
+/// @brief Find where a ray hits an oriented box, and the surface normal.
+///
+/// @param ray The ray to test.
+/// @param box The box to test against, which is solid.
+/// @return The nearest hit, or nothing.
+template <class T>
+inline std::optional<RayHit<T, 3>> raycast(const Ray<T, 3>& ray,
+                                           const OrientedBox<T>& box) {
+  std::optional<RayHit<T, 3>> hit =
+      raycast(Ray<T, 3>(box.toLocal(ray.origin),
+                        box.rotation.inverse().rotate(ray.direction)),
+              box.localBounds());
+  if (hit) {
+    hit->normal = box.rotation.rotate(hit->normal);
+  }
+  return hit;
+}
+
+/// @brief Find where a ray hits a capsule, and the surface normal.
+///
+/// @param ray The ray to test.
+/// @param capsule The capsule to test against, which is solid.
+/// @return The nearest hit, or nothing.
+template <class T, int N>
+inline std::optional<RayHit<T, N>> raycast(const Ray<T, N>& ray,
+                                           const Capsule<T, N>& capsule) {
+  T t = static_cast<T>(0);
+  if (!rayIntersectsCapsule(ray, capsule, &t)) {
+    return std::nullopt;
+  }
+  const Vector<T, N> zero(static_cast<T>(0));
+  if (t == static_cast<T>(0)) {
+    return RayHit<T, N>{t, zero};
+  }
+  const Vector<T, N> point = ray.pointAt(t);
+  const Vector<T, N> nearest =
+      LineSegment<T, N>(capsule.start, capsule.end).closestPoint(point);
+  return RayHit<T, N>{t, normalizedOr(point - nearest, zero)};
+}
+
+/// @brief Find where a ray hits a plane, and the normal of the side it hits.
+///
+/// @param ray The ray to test.
+/// @param plane The plane to test against.
+/// @return The hit, or nothing. The normal points back towards the ray.
+template <class T>
+inline std::optional<RayHit<T, 3>> raycast(const Ray<T, 3>& ray,
+                                           const Plane<T>& plane) {
+  T t = static_cast<T>(0);
+  if (!rayIntersectsPlane(ray, plane, &t)) {
+    return std::nullopt;
+  }
+  const Vector<T, 3> normal = plane.normal.normalized();
+  return RayHit<T, 3>{
+      t, dot(normal, ray.direction) > static_cast<T>(0) ? -normal : normal};
+}
+
+/// @brief Find where a ray hits a triangle, and the normal of the side it hits.
+///
+/// @param ray The ray to test.
+/// @param triangle The triangle to test against.
+/// @return The hit, or nothing. The normal points back towards the ray.
+template <class T>
+inline std::optional<RayHit<T, 3>> raycast(const Ray<T, 3>& ray,
+                                           const Triangle<T, 3>& triangle) {
+  T t = static_cast<T>(0);
+  if (!rayIntersectsTriangle(ray, triangle, &t)) {
+    return std::nullopt;
+  }
+  const Vector<T, 3> normal = triangle.normal();
+  return RayHit<T, 3>{
+      t, dot(normal, ray.direction) > static_cast<T>(0) ? -normal : normal};
 }
 
 /// @}
