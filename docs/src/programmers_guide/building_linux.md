@@ -7,6 +7,7 @@ Following are the minimum required versions of tools and libraries you
 need to build [MathKata][] for Linux:
 
    * [CMake][]: 3.14
+   * GCC 11 or Clang 14, for C++20
 
 # Prerequisites    {#mathkata_guide_building_linux_prerequisites}
 
@@ -19,8 +20,12 @@ distribution's package manager:
 For example, on [Ubuntu][]:
 
 ~~~{.sh}
-    sudo apt-get install cmake
+    sudo apt-get install cmake g++
 ~~~
+
+The [xsimd][] and [GoogleTest][] libraries come from [vcpkg][], which reads
+`vcpkg.json` and installs them while configuring. The commands below assume that
+`VCPKG_ROOT` is the directory of your copy of [vcpkg][].
 
 # Building    {#mathkata_guide_building_linux_building}
 
@@ -33,7 +38,8 @@ For example:
 
 ~~~{.sh}
     cd mathkata
-    cmake -G'Unix Makefiles' .
+    cmake -G'Unix Makefiles' \
+        -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake .
     make
 ~~~
 
@@ -41,7 +47,8 @@ To perform a debug build:
 
 ~~~{.sh}
     cd mathkata
-    cmake -G'Unix Makefiles' -DCMAKE_BUILD_TYPE=Debug .
+    cmake -G'Unix Makefiles' -DCMAKE_BUILD_TYPE=Debug \
+        -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake .
     make
 ~~~
 
@@ -103,4 +110,7 @@ For example:
   [Linux]: http://en.wikipedia.org/wiki/Linux
   [Makefiles]: http://www.gnu.org/software/make/
   [MathKata]: @ref mathkata_overview
+  [GoogleTest]: https://github.com/google/googletest
   [Ubuntu]: http://www.ubuntu.com
+  [vcpkg]: https://vcpkg.io/
+  [xsimd]: https://github.com/xtensor-stack/xsimd

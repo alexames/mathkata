@@ -309,7 +309,7 @@ vector around the X axis by PI/2 radians (90 degrees):
 ~~~{.cpp}
     const mathkata::vec3 vector(1.0f, 2.0f, 3.0f);
     const mathkata::mat3 rotation_around_x(mathkata::mat3::rotationX(mathkata::kPi / 2.0f));
-    const mathkata::vec3 rotated_vector = vector * rotation_around_x;
+    const mathkata::vec3 rotated_vector = rotation_around_x * vector;
 ~~~
 
 To scale a vector:

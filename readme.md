@@ -62,11 +62,14 @@ It is a modernized fork of Google's archived
 git clone https://github.com/alexames/mathkata.git
 cd mathkata
 
-# Configure (Visual Studio - recommended on Windows)
-cmake -G "Visual Studio 17 2022" -A x64 -B Build
+# Configure (Visual Studio - recommended on Windows). VCPKG_ROOT is the
+# directory of your copy of vcpkg; in PowerShell, write $env:VCPKG_ROOT.
+cmake -G "Visual Studio 17 2022" -A x64 -B Build \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
 # Configure (Ninja - requires compiler in PATH)
-cmake -G Ninja -B BuildNinja -DCMAKE_BUILD_TYPE=Release
+cmake -G Ninja -B BuildNinja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
 # Build
 cmake --build Build --config Release
@@ -101,7 +104,7 @@ implementations for `Vector<float, 3>`, `Vector<float, 4>`, and
 `Matrix<float, 4, 4>`:
 
 - **x86/x64**: SSE2
-- **ARM**: NEON
+- **ARM**: NEON (GCC and Clang; Visual Studio builds for ARM64 use scalar code)
 
 Non-SIMD fallbacks are used automatically when SIMD is disabled or for types
 that don't have SIMD specializations (e.g. `double` vectors,

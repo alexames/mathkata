@@ -11,13 +11,13 @@ not respect data type alignment which makes it more difficult to respect the
 [SIMD][] memory alignment requirements.
 
 In order to adhere to [SIMD][] alignment requirements, [MathKata][] provides a
-dynamic memory allocator [AllocateAligned()][] which ensures data is correctly
-aligned.  Memory allocated by [AllocateAligned()][] **must** be deallocated
-using [FreeAligned()][], for example:
+dynamic memory allocator [allocateAligned()][] which ensures data is correctly
+aligned.  Memory allocated by [allocateAligned()][] **must** be deallocated
+using [freeAligned()][], for example:
 
 ~~~{.cpp}
-   void *memory = mathkata::AllocateAligned(32);
-   mathkata::FreeAligned(memory);
+   void *memory = mathkata::allocateAligned(32);
+   mathkata::freeAligned(memory);
 ~~~
 
 The [simd_allocator](@ref mathkata::simd_allocator) class is provided to perform
@@ -76,8 +76,8 @@ specified by a [Vector][] could be moved over a range as time elapses:
 
 <br>
 
-  [AllocateAligned()]: @ref mathkata_AllocateAligned
-  [FreeAligned()]: @ref mathkata_FreeAligned
+  [allocateAligned()]: @ref mathkata_allocateAligned
+  [freeAligned()]: @ref mathkata_freeAligned
   [MathKata]: @ref mathkata_overview
   [SIMD]: http://en.wikipedia.org/wiki/SIMD
   [Vector]: @ref mathkata::Vector

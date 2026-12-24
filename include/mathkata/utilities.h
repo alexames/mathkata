@@ -236,7 +236,7 @@ namespace mathkata {
 
 /// @var kVersion
 /// @brief String which identifies the current version of MathKata.
-static constexpr const char *kVersion = "4.0.0";
+static constexpr const char *kVersion = "5.0.0";
 
 /// @}
 
@@ -446,7 +446,7 @@ constexpr size_t RoundUpToTypeBoundary(size_t v) {
 #define MATHKATA_ALIGNMENT 16
 
 /// @brief Allocate an aligned block of memory.
-/// @anchor mathkata_AllocateAligned
+/// @anchor mathkata_allocateAligned
 ///
 /// @param n size of memory to allocate.
 /// @param alignment Alignment in bytes. Must be a power of 2 that is no smaller
@@ -492,7 +492,7 @@ inline void *allocateAlignedOrThrow(size_t n,
 }
 
 /// @brief Deallocate a block of memory allocated with allocateAligned().
-/// @anchor mathkata_FreeAligned
+/// @anchor mathkata_freeAligned
 ///
 /// @param p Pointer to memory to deallocate.
 inline void freeAligned(void *p) {
