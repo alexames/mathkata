@@ -63,7 +63,8 @@ jobs:
       - name: Test the installed package
         run: |
           cmake --install build --config ${{ matrix.config }} --prefix "${RUNNER_TEMP}/install"
+          # PWD would be a path of Git Bash on Windows, which CMake cannot read.
           triplet_dir=$(ls -d build/vcpkg_installed/*/ | grep -v '/vcpkg/$' | head -1)
-          cmake -S unit_tests/package_test -B build-package -DCMAKE_BUILD_TYPE=${{ matrix.config }} "-DCMAKE_PREFIX_PATH=${RUNNER_TEMP}/install;${PWD}/${triplet_dir}"
+          cmake -S unit_tests/package_test -B build-package -DCMAKE_BUILD_TYPE=${{ matrix.config }} "-DCMAKE_PREFIX_PATH=${RUNNER_TEMP}/install;${GITHUB_WORKSPACE}/${triplet_dir}"
           cmake --build build-package --config ${{ matrix.config }}
         shell: bash
