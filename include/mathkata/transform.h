@@ -51,9 +51,9 @@ struct Transform {
   /// @brief Create an identity transform.
   ///
   /// Position is zero, rotation is identity, scale is one.
-  inline Transform()
+  constexpr Transform()
       : position(T(0), T(0), T(0)),
-        rotation(Quaternion<T>::identity),
+        rotation(T(1), T(0), T(0), T(0)),
         scale(T(1), T(1), T(1)) {}
 
   /// @brief Create a transform from position, rotation, and scale.
@@ -70,9 +70,9 @@ struct Transform {
   /// Rotation is identity and scale is one.
   ///
   /// @param position Position vector.
-  explicit inline Transform(const Vector<T, 3>& position)
+  explicit constexpr Transform(const Vector<T, 3>& position)
       : position(position),
-        rotation(Quaternion<T>::identity),
+        rotation(T(1), T(0), T(0), T(0)),
         scale(T(1), T(1), T(1)) {}
 
   /// @brief Create a transform from position and rotation.
@@ -91,7 +91,7 @@ struct Transform {
   /// translate), which is the standard convention for 3D transforms.
   ///
   /// @return 4x4 transformation matrix.
-  inline Matrix<T, 4> toMatrix() const {
+  constexpr Matrix<T, 4> toMatrix() const {
     return Matrix<T, 4>::transform(position, rotation.toMatrix(), scale);
   }
 
@@ -121,12 +121,15 @@ struct Transform {
 
   /// @brief Compute the inverse of this transform.
   ///
-  /// The inverse satisfies:
+  /// For uniform scale the inverse satisfies:
   /// <code>t.inverse().transformPoint(t.transformPoint(v)) == v</code>
   ///
-  /// @note Composition and inversion are exact for uniform scale. With
-  /// non-uniform scale combined with rotation, a small amount of error
-  /// is introduced because TRS decomposition is lossy for sheared matrices.
+  /// @warning With non-uniform scale and a rotation that is not a multiple of
+  /// 180 degrees about a coordinate axis, the true inverse contains shear,
+  /// which a position, rotation and scale cannot represent. The result is then
+  /// wrong by an amount that grows with the difference between the scale
+  /// factors. Use inverseTransformPoint(), inverseTransformDirection() or
+  /// toInverseMatrix(), which are exact for every transform.
   ///
   /// @return The inverse transform.
   constexpr Transform<T> inverse() const {
@@ -147,13 +150,105 @@ struct Transform {
     return Transform<T>(inv_position, inv_rotation, inv_scale);
   }
 
+  /// @brief Transform a surface normal.
+  ///
+  /// Unlike transformDirection(), this keeps the normal perpendicular to the
+  /// surface when the scale is not uniform.
+  ///
+  /// @pre Every scale component must be non-zero.
+  /// @param normal The normal to transform.
+  /// @return The transformed normal, with a length of 1.
+  inline Vector<T, 3> transformNormal(const Vector<T, 3>& normal) const {
+    return rotation.rotate(Vector<T, 3>::hadamardDivide(normal, scale))
+        .normalized();
+  }
+
+  /// @brief Split a matrix into position, rotation and scale.
+  ///
+  /// This undoes toMatrix(). A matrix that mirrors gets a negative x scale. Any
+  /// shear or projection in the matrix cannot be represented and is dropped.
+  ///
+  /// @param m Matrix to split.
+  /// @param result Receives the transform. Not written on failure.
+  /// @return false if a scale is zero, which leaves the rotation unknown.
+  static inline bool fromMatrix(const Matrix<T, 4>& m, Transform<T>* result) {
+    const Vector<T, 3> x = m.getColumn(0).xyz();
+    const Vector<T, 3> y = m.getColumn(1).xyz();
+    const Vector<T, 3> z = m.getColumn(2).xyz();
+    Vector<T, 3> scale(x.length(), y.length(), z.length());
+    if (scale.x == T(0) || scale.y == T(0) || scale.z == T(0)) {
+      return false;
+    }
+    if (dot(cross(x, y), z) < T(0)) {
+      scale.x = -scale.x;
+    }
+    // Gram-Schmidt removes any shear, which fromMatrix() cannot handle.
+    const Vector<T, 3> axis_x = x / scale.x;
+    const Vector<T, 3> axis_y =
+        normalizedOr(y - axis_x * dot(axis_x, y), Vector<T, 3>(0, 0, 0));
+    if (axis_y == Vector<T, 3>(0, 0, 0)) {
+      return false;
+    }
+    const Vector<T, 3> axis_z = cross(axis_x, axis_y);
+    result->position = m.getColumn(3).xyz();
+    result->rotation =
+        Quaternion<T>::fromMatrix(Matrix<T, 3>(axis_x.x, axis_x.y, axis_x.z,
+                                               axis_y.x, axis_y.y, axis_y.z,
+                                               axis_z.x, axis_z.y, axis_z.z))
+            .normalized();
+    result->scale = scale;
+    return true;
+  }
+
+  /// @brief Undo transformPoint().
+  ///
+  /// This is exact for non-uniform scale, unlike inverse().
+  ///
+  /// @pre Every scale component must be non-zero.
+  /// @param point The transformed point.
+  /// @return The point that transformPoint() maps to @p point.
+  constexpr Vector<T, 3> inverseTransformPoint(
+      const Vector<T, 3>& point) const {
+    return inverseTransformDirection(point - position);
+  }
+
+  /// @brief Undo transformDirection().
+  ///
+  /// This is exact for non-uniform scale, unlike inverse().
+  ///
+  /// @pre Every scale component must be non-zero.
+  /// @param direction The transformed direction.
+  /// @return The direction that transformDirection() maps to @p direction.
+  constexpr Vector<T, 3> inverseTransformDirection(
+      const Vector<T, 3>& direction) const {
+    return Vector<T, 3>::hadamardDivide(rotation.inverse().rotate(direction),
+                                        scale);
+  }
+
+  /// @brief Calculate the inverse of toMatrix().
+  ///
+  /// This is exact for non-uniform scale, unlike inverse().
+  ///
+  /// @pre Every scale component must be non-zero.
+  /// @return 4x4 matrix that undoes this transform.
+  constexpr Matrix<T, 4> toInverseMatrix() const {
+    const Vector<T, 3> x = inverseTransformDirection(Vector<T, 3>(1, 0, 0));
+    const Vector<T, 3> y = inverseTransformDirection(Vector<T, 3>(0, 1, 0));
+    const Vector<T, 3> z = inverseTransformDirection(Vector<T, 3>(0, 0, 1));
+    const Vector<T, 3> origin = inverseTransformPoint(Vector<T, 3>(0, 0, 0));
+    return Matrix<T, 4>(Vector<T, 4>(x, T(0)), Vector<T, 4>(y, T(0)),
+                        Vector<T, 4>(z, T(0)), Vector<T, 4>(origin, T(1)));
+  }
+
   /// @brief Compose this transform with another transform.
   ///
   /// The right-hand side transform is applied first, then this transform.
   ///
-  /// @note Composition is exact for uniform scale. With non-uniform scale
-  /// combined with rotation, a small amount of error is introduced because
-  /// TRS decomposition is lossy for sheared matrices.
+  /// @warning Composition is exact when this transform has uniform scale. If it
+  /// has non-uniform scale and rhs is rotated, the true result contains shear,
+  /// which a position, rotation and scale cannot represent, and the result is
+  /// wrong by an amount that grows with the difference between the scale
+  /// factors. Multiply the matrices from toMatrix() to compose those exactly.
   ///
   /// @param rhs Transform to compose with.
   /// @return The composed transform.
@@ -172,10 +267,33 @@ struct Transform {
     return Transform<T>(new_position, new_rotation, new_scale);
   }
 
+  /// @brief Compose this transform with another transform (in-place).
+  ///
+  /// The right-hand side transform is applied first. See operator*().
+  constexpr Transform<T>& operator*=(const Transform<T>& rhs) {
+    return *this = *this * rhs;
+  }
+
+  /// @brief Interpolate between two transforms.
+  ///
+  /// The position and scale change linearly. The rotation takes the shortest
+  /// way at a constant speed.
+  ///
+  /// @param a Transform for a @p percent of 0.
+  /// @param b Transform for a @p percent of 1.
+  /// @param percent Value between 0 and 1.
+  /// @return The interpolated transform.
+  static inline Transform<T> lerp(const Transform<T>& a, const Transform<T>& b,
+                                  T percent) {
+    return Transform<T>(Vector<T, 3>::lerp(a.position, b.position, percent),
+                        Quaternion<T>::slerp(a.rotation, b.rotation, percent),
+                        Vector<T, 3>::lerp(a.scale, b.scale, percent));
+  }
+
   /// @brief Returns the identity transform.
   ///
   /// @return Transform with zero position, identity rotation, and unit scale.
-  static inline Transform<T> identity() { return Transform<T>(); }
+  static constexpr Transform<T> identity() { return Transform<T>(); }
 };
 
 /// @brief Check if two transforms are identical.

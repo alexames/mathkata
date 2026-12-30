@@ -17,6 +17,10 @@
 #ifndef MATHKATA_UTILITIES_H_
 #define MATHKATA_UTILITIES_H_
 
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -26,6 +30,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <new>
+#include <numbers>
 #include <type_traits>
 #include <utility>
 
@@ -87,17 +93,20 @@
 /// @}
 #endif  // DOXYGEN
 #if !defined(MATHKATA_COMPILE_WITHOUT_SIMD_SUPPORT)
-#if defined(__SSE__)
+#if defined(__SSE2__)
 #define MATHKATA_COMPILE_WITH_SIMD
-#elif defined(__ARM_NEON__)
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+// AArch64 compilers for Linux and Android define only __ARM_NEON.
 #define MATHKATA_COMPILE_WITH_SIMD
 #elif defined(_M_X64) || defined(_M_AMD64)  // MSVC x64: SSE2 always available
 #define MATHKATA_COMPILE_WITH_SIMD
 #elif defined(_M_IX86_FP)  // MSVC x86
-#if _M_IX86_FP >= 1        // SSE enabled
+#if _M_IX86_FP >= 2        // SSE2 enabled
 #define MATHKATA_COMPILE_WITH_SIMD
-#endif  // _M_IX86_FP >= 1
+#endif  // _M_IX86_FP >= 2
 #endif
+// MSVC for ARM64 is left out: xsimd only supports NEON when the compiler
+// defines __ARM_NEON, which MSVC does not, so that target uses scalar code.
 #endif  // !defined(MATHKATA_COMPILE_WITHOUT_SIMD_SUPPORT)
 
 #ifdef DOXYGEN
@@ -193,22 +202,22 @@
     {                                                                     \
       operation;                                                          \
     }                                                                     \
-    if ((number_of_iterations) > 1) {                                     \
+    if constexpr ((number_of_iterations) > 1) {                           \
       const int iterator = 1;                                             \
       {                                                                   \
         operation;                                                        \
       }                                                                   \
-      if ((number_of_iterations) > 2) {                                   \
+      if constexpr ((number_of_iterations) > 2) {                         \
         const int iterator = 2;                                           \
         {                                                                 \
           operation;                                                      \
         }                                                                 \
-        if ((number_of_iterations) > 3) {                                 \
+        if constexpr ((number_of_iterations) > 3) {                       \
           const int iterator = 3;                                         \
           {                                                               \
             operation;                                                    \
           }                                                               \
-          if ((number_of_iterations) > 4) {                               \
+          if constexpr ((number_of_iterations) > 4) {                     \
             for (int iterator = 4; iterator < (number_of_iterations);     \
                  ++iterator) {                                            \
               operation;                                                  \
@@ -227,7 +236,7 @@ namespace mathkata {
 
 /// @var kVersion
 /// @brief String which identifies the current version of MathKata.
-static constexpr const char *kVersion = "2.0.0";
+static constexpr const char *kVersion = "5.0.0";
 
 /// @}
 
@@ -284,6 +293,47 @@ constexpr T lerp(const T &range_start, const T &range_end, const T &percent) {
   return lerp<T, T>(range_start, range_end, percent);
 }
 
+/// @brief Whether two values differ by no more than a tolerance.
+///
+/// @param a First value.
+/// @param b Second value.
+/// @param tolerance Largest difference allowed.
+/// @return true if the values are close; false if either is not a number.
+template <class T>
+  requires std::is_arithmetic_v<T>
+constexpr bool approxEqual(T a, T b, T tolerance) {
+  // The equality test makes equal infinities match.
+  return a == b || (a > b ? a - b : b - a) <= tolerance;
+}
+
+/// @brief Smoothly go from 0 to 1 as x goes from one edge to another.
+///
+/// @param edge0 Value of x at which the result is 0.
+/// @param edge1 Value of x at which the result is 1. Must differ from edge0.
+/// @param x Value to interpolate at. It is clamped to the edges.
+/// @return Hermite interpolation with a slope of 0 at both edges.
+template <class T>
+  requires std::is_floating_point_v<T>
+constexpr T smoothstep(T edge0, T edge1, T x) {
+  const T t = clamp<T>((x - edge0) / (edge1 - edge0), static_cast<T>(0),
+                       static_cast<T>(1));
+  return t * t * (static_cast<T>(3) - static_cast<T>(2) * t);
+}
+
+/// @brief Convert an angle in degrees to radians.
+template <class T>
+  requires std::is_floating_point_v<T>
+constexpr T toRadians(T degrees) {
+  return degrees * (std::numbers::pi_v<T> / static_cast<T>(180));
+}
+
+/// @brief Convert an angle in radians to degrees.
+template <class T>
+  requires std::is_floating_point_v<T>
+constexpr T toDegrees(T radians) {
+  return radians * (static_cast<T>(180) / std::numbers::pi_v<T>);
+}
+
 /// @brief Check if val is within [range_start..range_end).
 /// @anchor mathkata_InRange
 ///
@@ -330,19 +380,23 @@ constexpr T roundUpToPowerOf2(T x) {
 /// @brief Round a value up to the nearest power of 2 (floating-point
 /// overload).
 ///
-/// For floating-point types, uses logarithmic computation.
+/// Works on the binary exponent, so the result is exact.
 ///
 /// @note If @p x is 0, the return value is 0.
-/// @note Results may be imprecise for very large floating-point values due
-///       to floating-point arithmetic limitations.
+/// @note The result is infinity when it would exceed the largest power of 2
+///       representable by T.
 ///
 /// @param x Value to round up. Must be non-negative.
 /// @returns Value rounded up to the nearest power of 2.
 template <std::floating_point T>
 T roundUpToPowerOf2(T x) {
-  if (x <= 0) return x;
-  return static_cast<T>(
-      pow(static_cast<T>(2), ceil(log(x) / log(static_cast<T>(2)))));
+  if (!(x > 0) || !std::isfinite(x)) return x;
+  int exponent = 0;
+  // x == mantissa * 2^exponent with mantissa in [0.5, 1).
+  const T mantissa = std::frexp(x, &exponent);
+  return mantissa == static_cast<T>(0.5)
+             ? x
+             : std::ldexp(static_cast<T>(1), exponent);
 }
 
 /// @brief Round a value up to the type's alignment boundary.
@@ -354,10 +408,17 @@ T roundUpToPowerOf2(T x) {
 /// @param v Value to round up.
 /// @returns Value rounded up to the type's alignment boundary.
 template <typename T>
-constexpr size_t RoundUpToTypeBoundary(size_t v) {
+constexpr size_t roundUpToTypeBoundary(size_t v) {
   static_assert((alignof(T) & (alignof(T) - 1)) == 0,
                 "alignof(T) must be a power of 2");
   return (v + alignof(T) - 1) & ~(alignof(T) - 1);
+}
+
+/// @brief Old name of roundUpToTypeBoundary().
+template <typename T>
+[[deprecated("Use roundUpToTypeBoundary() instead")]]
+constexpr size_t RoundUpToTypeBoundary(size_t v) {
+  return roundUpToTypeBoundary<T>(v);
 }
 
 /// @}
@@ -378,39 +439,80 @@ constexpr size_t RoundUpToTypeBoundary(size_t v) {
 /// @{
 
 /// @def MATHKATA_ALIGNMENT
-/// @brief Alignment (in bytes) of memory allocated by AllocateAligned.
+/// @brief Alignment (in bytes) of memory allocated by allocateAligned.
 ///
-/// @see mathkata::AllocateAligned()
+/// @see mathkata::allocateAligned()
 /// @see mathkata::simd_allocator
 #define MATHKATA_ALIGNMENT 16
 
 /// @brief Allocate an aligned block of memory.
-/// @anchor mathkata_AllocateAligned
-///
-/// This function allocates a block of memory aligned to MATHKATA_ALIGNMENT
-/// bytes.
+/// @anchor mathkata_allocateAligned
 ///
 /// @param n size of memory to allocate.
+/// @param alignment Alignment in bytes. Must be a power of 2 that is no smaller
+///        than MATHKATA_ALIGNMENT, which is the default.
 /// @return Pointer to aligned block of allocated memory or nullptr if
 /// allocation failed.
-inline void *AllocateAligned(size_t n) {
-#if defined(_MSC_VER)
-  return _aligned_malloc(n, MATHKATA_ALIGNMENT);
+inline void *allocateAligned(size_t n, size_t alignment = MATHKATA_ALIGNMENT) {
+#if defined(_WIN32)
+  // The Windows runtime has no aligned_alloc(), whichever compiler is used.
+  // A zero-size allocation must still return a unique pointer.
+  return _aligned_malloc(n == 0 ? 1 : n, alignment);
 #else
-  return std::aligned_alloc(MATHKATA_ALIGNMENT, n);
+  // aligned_alloc() requires a size that is a non-zero multiple of the
+  // alignment; some platforms return nullptr otherwise.
+  if (n > SIZE_MAX - (alignment - 1)) return nullptr;
+  const size_t blocks = (n + alignment - 1) / alignment;
+  return std::aligned_alloc(alignment, (blocks == 0 ? 1 : blocks) * alignment);
 #endif
 }
 
-/// @brief Deallocate a block of memory allocated with AllocateAligned().
-/// @anchor mathkata_FreeAligned
+/// @brief Allocate an aligned block of memory, throwing on failure.
+///
+/// This is what the operator new replacements use, since operator new must
+/// not return nullptr.
+///
+/// @param n size of memory to allocate.
+/// @param alignment See allocateAligned().
+/// @return Pointer to aligned block of allocated memory, never nullptr. Free
+/// it with freeAligned().
+/// @throws std::bad_alloc if the allocation failed. Builds with exceptions
+/// disabled abort instead.
+inline void *allocateAlignedOrThrow(size_t n,
+                                    size_t alignment = MATHKATA_ALIGNMENT) {
+  void *const p = allocateAligned(n, alignment);
+  if (p == nullptr) {
+#if defined(__cpp_exceptions)
+    throw std::bad_alloc();
+#else
+    std::abort();
+#endif
+  }
+  return p;
+}
+
+/// @brief Deallocate a block of memory allocated with allocateAligned().
+/// @anchor mathkata_freeAligned
 ///
 /// @param p Pointer to memory to deallocate.
-inline void FreeAligned(void *p) {
-#if defined(_MSC_VER)
+inline void freeAligned(void *p) {
+#if defined(_WIN32)
   _aligned_free(p);
 #else
   std::free(p);
 #endif
+}
+
+/// @brief Old name of allocateAligned().
+[[deprecated("Use allocateAligned() instead")]]
+inline void *AllocateAligned(size_t n) {
+  return allocateAligned(n);
+}
+
+/// @brief Old name of freeAligned().
+[[deprecated("Use freeAligned() instead")]]
+inline void FreeAligned(void *p) {
+  freeAligned(p);
 }
 
 /// @brief SIMD-safe memory allocator, for use with STL types like std::vector.
@@ -423,8 +525,13 @@ inline void FreeAligned(void *p) {
 /// @see MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE
 /// @tparam T type allocated by this object.
 template <typename T>
-class simd_allocator : public std::allocator<T> {
+class simd_allocator {
+  // This does not inherit from std::allocator. Every allocation function that
+  // class gains, such as allocate_at_least() in C++23, would return memory that
+  // deallocate() cannot free.
  public:
+  /// Type of the allocated objects.
+  typedef T value_type;
   /// size type.
   typedef size_t size_type;
   /// Pointer of type T.
@@ -433,19 +540,12 @@ class simd_allocator : public std::allocator<T> {
   typedef const T *const_pointer;
 
   /// Constructs a simd_allocator.
-  simd_allocator() throw() : std::allocator<T>() {}
-  /// @brief Constructs and copies a simd_allocator.
+  constexpr simd_allocator() noexcept = default;
+  /// @brief Constructs a simd_allocator from one for another type.
   ///
-  /// @param a Allocator to copy.
-  simd_allocator(const simd_allocator &a) throw() : std::allocator<T>(a) {}
-  /// @brief Constructs and copies a simd_allocator.
-  ///
-  /// @param a Allocator to copy.
-  /// @tparam U type of the object allocated by the allocator to copy.
+  /// @tparam U type of the object allocated by the other allocator.
   template <class U>
-  simd_allocator(const simd_allocator<U> &a) throw() : std::allocator<T>(a) {}
-  /// @brief Destructs a simd_allocator.
-  ~simd_allocator() throw() {}
+  constexpr simd_allocator(const simd_allocator<U> &) noexcept {}
 
   /// @brief Obtains an allocator of a different type.
   ///
@@ -459,15 +559,27 @@ class simd_allocator : public std::allocator<T> {
   /// @brief Allocate memory for object T.
   ///
   /// @param n Number of types to allocate.
-  /// @return Pointer to the newly allocated memory.
+  /// @return Pointer to the newly allocated memory, never nullptr.
+  /// @throws std::bad_alloc if the allocation failed.
   pointer allocate(size_type n) {
-    return reinterpret_cast<pointer>(AllocateAligned(n * sizeof(T)));
+    // SIZE_MAX is a request that always fails, so overflow is reported too.
+    const size_type bytes = n > SIZE_MAX / sizeof(T) ? SIZE_MAX : n * sizeof(T);
+    constexpr size_type alignment =
+        alignof(T) > MATHKATA_ALIGNMENT ? alignof(T) : MATHKATA_ALIGNMENT;
+    return static_cast<pointer>(allocateAlignedOrThrow(bytes, alignment));
   }
 
   /// Deallocate memory referenced by pointer p.
   ///
   /// @param p Pointer to memory to deallocate.
-  void deallocate(pointer p, size_type) { FreeAligned(p); }
+  void deallocate(pointer p, size_type) { freeAligned(p); }
+
+  /// @brief Every simd_allocator can free the memory of every other one.
+  template <class U>
+  friend constexpr bool operator==(const simd_allocator &,
+                                   const simd_allocator<U> &) noexcept {
+    return true;
+  }
 };
 
 /// @def MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE
@@ -478,39 +590,58 @@ class simd_allocator : public std::allocator<T> {
 /// MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE
 /// </pre></code></blockquote>
 /// to the end of your main .cpp file.
-#define MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE                           \
-  void *operator new(std::size_t n) { return mathkata::AllocateAligned(n); }   \
-  void *operator new[](std::size_t n) { return mathkata::AllocateAligned(n); } \
-  void operator delete(void *p) noexcept { mathkata::FreeAligned(p); }         \
-  void operator delete[](void *p) noexcept { mathkata::FreeAligned(p); }       \
-  void *operator new(std::size_t n, const std::nothrow_t &) noexcept {         \
-    return mathkata::AllocateAligned(n);                                       \
-  }                                                                            \
-  void *operator new[](std::size_t n, const std::nothrow_t &) noexcept {       \
-    return mathkata::AllocateAligned(n);                                       \
-  }                                                                            \
-  void operator delete(void *p, const std::nothrow_t &) noexcept {             \
-    mathkata::FreeAligned(p);                                                  \
-  }                                                                            \
-  void operator delete[](void *p, const std::nothrow_t &) noexcept {           \
-    mathkata::FreeAligned(p);                                                  \
+#define MATHKATA_DEFINE_GLOBAL_SIMD_AWARE_NEW_DELETE                     \
+  void *operator new(std::size_t n) {                                    \
+    return mathkata::allocateAlignedOrThrow(n);                          \
+  }                                                                      \
+  void *operator new[](std::size_t n) {                                  \
+    return mathkata::allocateAlignedOrThrow(n);                          \
+  }                                                                      \
+  void *operator new(std::size_t n, const std::nothrow_t &) noexcept {   \
+    return mathkata::allocateAligned(n);                                 \
+  }                                                                      \
+  void *operator new[](std::size_t n, const std::nothrow_t &) noexcept { \
+    return mathkata::allocateAligned(n);                                 \
+  }                                                                      \
+  void operator delete(void *p) noexcept { mathkata::freeAligned(p); }   \
+  void operator delete[](void *p) noexcept { mathkata::freeAligned(p); } \
+  void operator delete(void *p, const std::nothrow_t &) noexcept {       \
+    mathkata::freeAligned(p);                                            \
+  }                                                                      \
+  void operator delete[](void *p, const std::nothrow_t &) noexcept {     \
+    mathkata::freeAligned(p);                                            \
   }
 
 /// @def MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE
 /// @brief Macro which defines the new and delete for MathKata classes.
-#define MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE                     \
-  static void *operator new(std::size_t n) {                            \
-    return mathkata::AllocateAligned(n);                                \
-  }                                                                     \
-  static void *operator new[](std::size_t n) {                          \
-    return mathkata::AllocateAligned(n);                                \
-  }                                                                     \
-  static void *operator new(std::size_t /*n*/, void *p) { return p; }   \
-  static void *operator new[](std::size_t /*n*/, void *p) { return p; } \
-  static void operator delete(void *p) { mathkata::FreeAligned(p); }    \
-  static void operator delete[](void *p) { mathkata::FreeAligned(p); }  \
-  static void operator delete(void * /*p*/, void * /*place*/) {}        \
-  static void operator delete[](void * /*p*/, void * /*place*/) {}
+#define MATHKATA_DEFINE_CLASS_SIMD_AWARE_NEW_DELETE                           \
+  static void *operator new(std::size_t n) {                                  \
+    return mathkata::allocateAlignedOrThrow(n);                               \
+  }                                                                           \
+  static void *operator new[](std::size_t n) {                                \
+    return mathkata::allocateAlignedOrThrow(n);                               \
+  }                                                                           \
+  static void *operator new(std::size_t n, const std::nothrow_t &) noexcept { \
+    return mathkata::allocateAligned(n);                                      \
+  }                                                                           \
+  static void *operator new[](std::size_t n,                                  \
+                              const std::nothrow_t &) noexcept {              \
+    return mathkata::allocateAligned(n);                                      \
+  }                                                                           \
+  static void operator delete(void *p) noexcept { mathkata::freeAligned(p); } \
+  static void operator delete[](void *p) noexcept {                           \
+    mathkata::freeAligned(p);                                                 \
+  }                                                                           \
+  static void operator delete(void *p, const std::nothrow_t &) noexcept {     \
+    mathkata::freeAligned(p);                                                 \
+  }                                                                           \
+  static void operator delete[](void *p, const std::nothrow_t &) noexcept {   \
+    mathkata::freeAligned(p);                                                 \
+  }                                                                           \
+  static void *operator new(std::size_t, void *p) noexcept { return p; }      \
+  static void *operator new[](std::size_t, void *p) noexcept { return p; }    \
+  static void operator delete(void *, void *) noexcept {}                     \
+  static void operator delete[](void *, void *) noexcept {}
 
 /// @brief Storage for Count values of T, none of them assigned.
 ///

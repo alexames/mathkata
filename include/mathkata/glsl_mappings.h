@@ -54,12 +54,40 @@ typedef Vector<int, 3> vec3i;
 /// 4-dimensional <code>int</code> Vector.
 typedef Vector<int, 4> vec4i;
 
+/// 2-dimensional <code>int</code> Vector.
+typedef Vector<int, 2> ivec2;
+/// 3-dimensional <code>int</code> Vector.
+typedef Vector<int, 3> ivec3;
+/// 4-dimensional <code>int</code> Vector.
+typedef Vector<int, 4> ivec4;
+
+/// 2-dimensional <code>unsigned int</code> Vector.
+typedef Vector<unsigned int, 2> uvec2;
+/// 3-dimensional <code>unsigned int</code> Vector.
+typedef Vector<unsigned int, 3> uvec3;
+/// 4-dimensional <code>unsigned int</code> Vector.
+typedef Vector<unsigned int, 4> uvec4;
+
+/// 2-dimensional <code>double</code> Vector.
+typedef Vector<double, 2> dvec2;
+/// 3-dimensional <code>double</code> Vector.
+typedef Vector<double, 3> dvec3;
+/// 4-dimensional <code>double</code> Vector.
+typedef Vector<double, 4> dvec4;
+
 /// 2x2 <code>float</code> Matrix.
 typedef Matrix<float, 2, 2> mat2;
 /// 3x3 <code>float</code> Matrix.
 typedef Matrix<float, 3, 3> mat3;
 /// 4x4 <code>float</code> Matrix.
 typedef Matrix<float, 4, 4> mat4;
+
+/// 2x2 <code>double</code> Matrix.
+typedef Matrix<double, 2, 2> dmat2;
+/// 3x3 <code>double</code> Matrix.
+typedef Matrix<double, 3, 3> dmat3;
+/// 4x4 <code>double</code> Matrix.
+typedef Matrix<double, 4, 4> dmat4;
 
 /// 2-dimensional <code>float</code> packed Vector (VectorPacked).
 typedef VectorPacked<float, 2> vec2_packed;

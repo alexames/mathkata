@@ -418,8 +418,8 @@ TEST_ALL_F(InverseNonInvertible, FLOAT_PRECISION, DOUBLE_PRECISION)
 #pragma warning(pop)
 #endif  // _MSC_VER
 
-// Test that matrices with small scale pass or fail the determinant check based
-// on the threshold.
+// Test that a small scale does not make a matrix singular, unless the caller
+// asks for a fixed threshold.
 template <class T, int d>
 void InverseSmallScale_Test(const T& precision) {
   (void)precision;
@@ -428,25 +428,26 @@ void InverseSmallScale_Test(const T& precision) {
   static const T kDeterminantThresholdSmall = kDeterminantThreshold / 100;
   static const T kDeterminantThresholdLarge = kDeterminantThreshold * 100;
 
-  // The scale of the determinant grows with the square for 2x2 matrices, and
-  // with the cube for both 3x3 and 4x4 matrices.
-  static const T kDeterminantPower = static_cast<T>(1) / (d == 2 ? 2 : 3);
+  // The determinant grows with the scale raised to the number of dimensions.
+  static const T kDeterminantPower = static_cast<T>(1) / d;
   static const T kScaleMin = pow(kDeterminantThreshold, kDeterminantPower);
 
   mathkata::Matrix<T, d> matrix = mathkata::Matrix<T, d>::identity();
   auto inverse_matrix = mathkata::Matrix<T, d>::uninitialized();
 
-  // scale too small - non-invertible.
+  // Below the fixed threshold, but still invertible.
   {
     for (int i = 0; i != d; ++i) matrix(i, i) = kScaleMin / 2;
-    EXPECT_FALSE(matrix.inverseWithDeterminantCheck(&inverse_matrix));
+    EXPECT_TRUE(matrix.inverseWithDeterminantCheck(&inverse_matrix));
+    EXPECT_FALSE(matrix.inverseWithDeterminantCheck(&inverse_matrix,
+                                                    kDeterminantThreshold));
     EXPECT_TRUE(matrix.inverseWithDeterminantCheck(&inverse_matrix,
                                                    kDeterminantThresholdSmall));
     EXPECT_FALSE(matrix.inverseWithDeterminantCheck(
         &inverse_matrix, kDeterminantThresholdLarge));
   }
 
-  // scale large enough - invertible.
+  // Above the fixed threshold.
   {
     for (int i = 0; i != d; ++i) matrix(i, i) = kScaleMin * 2;
     EXPECT_TRUE(matrix.inverseWithDeterminantCheck(&inverse_matrix));
@@ -533,7 +534,6 @@ TEST_SCALAR_F(translationVector2D, FLOAT_PRECISION, DOUBLE_PRECISION)
 // a vector of 1's, which should produce the original scale again.
 template <class T, int d>
 void fromScaleVector_Test(const T& precision) {
-  mathkata::Vector<T, d> ones(static_cast<T>(1));
   auto v = mathkata::Vector<T, d - 1>::uninitialized();
 
   // Tests that the scale vector is placed in the correct order in the matrix.

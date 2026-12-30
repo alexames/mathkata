@@ -24,14 +24,16 @@ It is a modernized fork of Google's archived
 - `Plane<T>` - 3D plane (normal + distance)
 - `Transform<T>` - position + rotation + scale transform
 - `Frustum<T>` - view frustum (6 planes)
+- `Triangle<T, D>` - triangle
+- `OrientedBox<T>` - 3D box with a rotation
 
 **Utilities:**
 
-- Intersection tests (ray-sphere, ray-AABB, ray-plane, AABB-AABB,
-  sphere-sphere, sphere-AABB, point containment)
+- Intersection tests between rays, spheres, boxes, capsules, triangles and
+  planes
 - GLSL and HLSL type aliases (`vec2`, `mat4`, `float4x4`, etc.)
-- `constexpr` support for all functions that don't require transcendentals or
-  SIMD intrinsics
+- `constexpr` support for all functions that don't require square roots or
+  transcendentals, also when SIMD is enabled
 
 ## Improvements over MathFu
 
@@ -60,11 +62,14 @@ It is a modernized fork of Google's archived
 git clone https://github.com/alexames/mathkata.git
 cd mathkata
 
-# Configure (Visual Studio - recommended on Windows)
-cmake -G "Visual Studio 17 2022" -A x64 -B Build
+# Configure (Visual Studio - recommended on Windows). VCPKG_ROOT is the
+# directory of your copy of vcpkg; in PowerShell, write $env:VCPKG_ROOT.
+cmake -G "Visual Studio 17 2022" -A x64 -B Build \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
 # Configure (Ninja - requires compiler in PATH)
-cmake -G Ninja -B BuildNinja -DCMAKE_BUILD_TYPE=Release
+cmake -G Ninja -B BuildNinja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
 # Build
 cmake --build Build --config Release
@@ -78,8 +83,18 @@ cd Build && ctest --output-on-failure -C Release
 | Option | Default | Description |
 |--------|---------|-------------|
 | `mathkata_enable_simd` | `ON` | Use SIMD implementations when available |
-| `mathkata_build_benchmarks` | `ON` | Build benchmarks |
-| `mathkata_build_tests` | `ON` | Build unit tests |
+| `mathkata_build_benchmarks` | `ON`* | Build benchmarks |
+| `mathkata_build_tests` | `ON`* | Build unit tests |
+| `mathkata_install` | `ON`* | Generate install rules |
+
+\* `OFF` when MathKata is included with `add_subdirectory()`.
+
+### Using MathKata from CMake
+
+```cmake
+find_package(mathkata REQUIRED)  # or add_subdirectory(path/to/mathkata)
+target_link_libraries(my_game PRIVATE mathkata::mathkata)
+```
 
 ## SIMD support
 
@@ -88,8 +103,8 @@ When `mathkata_enable_simd` is enabled, MathKata uses
 implementations for `Vector<float, 3>`, `Vector<float, 4>`, and
 `Matrix<float, 4, 4>`:
 
-- **x86/x64**: SSE2 (with SSE4.1 enabled for GCC/Clang)
-- **ARM**: NEON
+- **x86/x64**: SSE2
+- **ARM**: NEON (GCC and Clang; Visual Studio builds for ARM64 use scalar code)
 
 Non-SIMD fallbacks are used automatically when SIMD is disabled or for types
 that don't have SIMD specializations (e.g. `double` vectors,
@@ -106,20 +121,23 @@ using namespace mathkata;
 
 // Vectors
 Vector<float, 3> position(1.0f, 2.0f, 3.0f);
-Vector<float, 3> direction = position.Normalized();
-float length = position.Length();
+Vector<float, 3> direction = position.normalized();
+float length = position.length();
 
 // Matrices
-Matrix<float, 4> view = Matrix<float, 4>::LookAt(
-    Vector<float, 3>(0, 0, 5),   // eye
+Matrix<float, 4> view = Matrix<float, 4>::lookAt(
     Vector<float, 3>(0, 0, 0),   // target
+    Vector<float, 3>(0, 0, 5),   // eye
     Vector<float, 3>(0, 1, 0));  // up
 
 // Quaternions
 Quaternion<float> rotation =
-    Quaternion<float>::FromAngleAxis(0.5f, Vector<float, 3>(0, 1, 0));
-Vector<float, 3> rotated = rotation.Rotate(position);
+    Quaternion<float>::fromAngleAxis(0.5f, Vector<float, 3>(0, 1, 0));
+Vector<float, 3> rotated = rotation.rotate(position);
 ```
+
+Angles are in radians, except in `AffineTransform2D::rotate()`, which takes
+degrees; `rotateRadians()` is the equivalent in radians.
 
 ## License
 

@@ -25,13 +25,15 @@ For example, a floating point 4 row, 4 column (4x4) matrix can be declared
 using either:
 
 ~~~{.cpp}
-    mathkata::Matrix<float, 4, 4> matrix;
+    auto matrix =
+        mathkata::Matrix<float, 4, 4>::uninitialized();
 ~~~
 
 or:
 
 ~~~{.cpp}
-    mathkata::Matrix<float, 4> matrix;
+    auto matrix =
+        mathkata::Matrix<float, 4>::uninitialized();
 ~~~
 
 To eliminate the need for explicit template instantiation for common matrices,
@@ -41,7 +43,8 @@ style `typedef` a 4x4 floating point matrix variable is declared
 using the following:
 
 ~~~{.cpp}
-    mathkata::mat4 matrix;
+    auto matrix =
+        mathkata::mat4::uninitialized();
 ~~~
 
 ## Initialization  {#mathkata_guide_matrices_initialization}
@@ -245,10 +248,10 @@ where `matrix1` contains the following:
 # Matrix Operations    {#mathkata_guide_matrices_matrix_ops}
 
 Identity matrices are constructed using
-[Matrix::Identity](@ref mathkata::Matrix::Identity):
+[Matrix::identity](@ref mathkata::Matrix::identity):
 
 ~~~{.cpp}
-    mathkata::mat2 identity = mathkata::mat2::Identity();
+    mathkata::mat2 identity = mathkata::mat2::identity();
 ~~~
 
 [Matrix][] supports matrix multiplication using the `* operator`.
@@ -270,31 +273,34 @@ which preserves `matrix1` and `matrix2` while storing the result in
     34.0f, 46.0f
 
 The [inverse](http://en.wikipedia.org/wiki/Invertible_matrix) of a [Matrix][]
-can be calculated using [Matrix::Inverse](@ref mathkata::Matrix::Inverse):
+can be calculated using [Matrix::inverse](@ref mathkata::Matrix::inverse):
 
 ~~~{.cpp}
     const mathkata::mat2 matrix(1.0f, 2.0f,
                               3.0f, 4.0f);
-    const mathkata::mat2 inverse = matrix.Inverse();
+    const mathkata::mat2 inverse = matrix.inverse();
 ~~~
 
-A [Matrix][] multiplied with its' inverse yields the identity matrix:
+`inverse()` requires that the matrix can be inverted. Use
+`inverseWithDeterminantCheck()` when that is not certain.
+
+A [Matrix][] multiplied with its inverse yields the identity matrix:
 
 ~~~{.cpp}
     const mathkata::mat2 matrix(1.0f, 2.0f,
                               3.0f, 4.0f);
-    const mathkata::mat2 inverse = matrix.Inverse();
+    const mathkata::mat2 inverse = matrix.inverse();
     const mathkata::mat2 identity = matrix * inverse;
 ~~~
 
 [Matrix][] provides a set of static methods that construct
 [transformation matrices][]:
 
-   * [Matrix::FromTranslationVector()](@ref mathkata::Matrix::FromTranslationVector)
-   * [Matrix::FromScaleVector()](@ref mathkata::Matrix::FromScaleVector)
-   * [Matrix::RotationX()](@ref mathkata::Matrix::RotationX)
-   * [Matrix::RotationY()](@ref mathkata::Matrix::RotationY)
-   * [Matrix::RotationZ()](@ref mathkata::Matrix::RotationZ)
+   * [Matrix::fromTranslationVector()](@ref mathkata::Matrix::fromTranslationVector)
+   * [Matrix::fromScaleVector()](@ref mathkata::Matrix::fromScaleVector)
+   * [Matrix::rotationX()](@ref mathkata::Matrix::rotationX)
+   * [Matrix::rotationY()](@ref mathkata::Matrix::rotationY)
+   * [Matrix::rotationZ()](@ref mathkata::Matrix::rotationZ)
 
 Transformation matrices yielded by these operations can be multiplied with
 vector to translate, scale and rotate.  For example, to rotate a 3-dimensional
@@ -302,8 +308,8 @@ vector around the X axis by PI/2 radians (90 degrees):
 
 ~~~{.cpp}
     const mathkata::vec3 vector(1.0f, 2.0f, 3.0f);
-    const mathkata::mat3 rotation_around_x(mathkata::mat3::RotationX(M_PI / 2.0f));
-    const mathkata::vec3 rotated_vector = vector * rotation_around_x;
+    const mathkata::mat3 rotation_around_x(mathkata::mat3::rotationX(mathkata::kPi / 2.0f));
+    const mathkata::vec3 rotated_vector = rotation_around_x * vector;
 ~~~
 
 To scale a vector:
@@ -311,23 +317,35 @@ To scale a vector:
 ~~~{.cpp}
     const mathkata::vec3 vector(1.0f, 2.0f, 3.0f);
     const mathkata::mat4 scale_by_2(
-      mathkata::mat4::FromScaleVector(mathkata::vec3(2.0f)));
+      mathkata::mat4::fromScaleVector(mathkata::vec3(2.0f)));
     const mathkata::vec3 scaled_vector = scale_by_2 * vector;
 ~~~
 
 In addition, a set of static methods are provided to construct
 [camera matrices][]:
 
-   * [Matrix::Perspective()](@ref mathkata::Matrix::Perspective)
-   * [Matrix::Ortho()](@ref mathkata::Matrix::Ortho)
-   * [Matrix::LookAt()](@ref mathkata::Matrix::LookAt)
+   * [Matrix::perspective()](@ref mathkata::Matrix::perspective)
+   * [Matrix::ortho()](@ref mathkata::Matrix::ortho)
+   * [Matrix::lookAt()](@ref mathkata::Matrix::lookAt)
 
 For example, to construct a perspective matrix:
 
 ~~~{.cpp}
-  const mathkata::mat4 perspective_matrix_ = mathkata::mat4::Perspective(
-      1.0f, 16.0f / 9.0f, 1.0f, 100.0f, -1.0f);
+  const mathkata::mat4 perspective_matrix_ = mathkata::mat4::perspective(
+      1.0f, 16.0f / 9.0f, 1.0f, 100.0f);
 ~~~
+
+`lookAt()` takes the target first and the position of the camera second:
+
+~~~{.cpp}
+  const mathkata::mat4 view = mathkata::mat4::lookAt(
+      target, camera_position, mathkata::kAxisY3f);
+~~~
+
+The projections map z to [-1, 1] by default. Pass `DepthRange::kDirectX` for
+DirectX, Metal and Vulkan, which use [0, 1], and pass the same value to
+`unProject()`, `project()` and `Frustum::fromViewProjection()`.
+There are also reversed-depth, infinite and off-center projections.
 
 # Packing    {#mathkata_guide_matrices_packing}
 
@@ -339,15 +357,15 @@ For example, to pack (store) a [Matrix] to an array of packed vectors:
 
 ~~~{.cpp}
     mathkata::mat4 matrix(1.0f);
-    mathkata::vec4_packed packed[4];
-    matrix.Pack(packed);
+    mathkata::UninitializedArray<mathkata::vec4_packed, 4> packed;
+    matrix.pack(packed.data());
 ~~~
 
 To unpack an array of packed vectors:
 
 ~~~{.cpp}
-    mathkata::vec4_packed packed[4];
-    mathkata::mat4 matrix(packed);
+    // Assuming "packed" is the array from above.
+    mathkata::mat4 matrix(packed.data());
 ~~~
 
 <br>

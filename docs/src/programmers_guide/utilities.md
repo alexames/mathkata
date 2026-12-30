@@ -11,13 +11,13 @@ not respect data type alignment which makes it more difficult to respect the
 [SIMD][] memory alignment requirements.
 
 In order to adhere to [SIMD][] alignment requirements, [MathKata][] provides a
-dynamic memory allocator [AllocateAligned()][] which ensures data is correctly
-aligned.  Memory allocated by [AllocateAligned()][] **must** be deallocated
-using [FreeAligned()][], for example:
+dynamic memory allocator [allocateAligned()][] which ensures data is correctly
+aligned.  Memory allocated by [allocateAligned()][] **must** be deallocated
+using [freeAligned()][], for example:
 
 ~~~{.cpp}
-   void *memory = mathkata::AllocateAligned(32);
-   mathkata::FreeAligned(memory);
+   void *memory = mathkata::allocateAligned(32);
+   mathkata::freeAligned(memory);
 ~~~
 
 The [simd_allocator](@ref mathkata::simd_allocator) class is provided to perform
@@ -49,17 +49,17 @@ int main(int argc, char *argv[]) {
 
 # Miscellaneous Functions    {#mathkata_guide_utilities_misc}
 
-[Clamp](@ref mathkata_Clamp) is used to clamp a value within a specified
+[clamp](@ref mathkata_Clamp) is used to clamp a value within a specified
 range.  For example:
 
 ~~~{.cpp}
     float x = 1.0f;
-    z = mathkata::Clamp(x, 1.0f, 2.0f);  // z = 1.0
-    z = mathkata::Clamp(x, 1.5f, 2.0f);  // z = 1.5
-    z = mathkata::Clamp(x, 0.0f, 0.5f);  // z = 0.5
+    float z = mathkata::clamp(x, 1.0f, 2.0f);  // z = 1.0
+    z = mathkata::clamp(x, 1.5f, 2.0f);  // z = 1.5
+    z = mathkata::clamp(x, 0.0f, 0.5f);  // z = 0.5
 ~~~
 
-[Lerp](@ref mathkata_Lerp) linearly interpolates between two values of an
+[lerp](@ref mathkata_Lerp) linearly interpolates between two values of an
 arbitrary type in a specified range.  For example, an object whose position is
 specified by a [Vector][] could be moved over a range as time elapses:
 
@@ -68,7 +68,7 @@ specified by a [Vector][] could be moved over a range as time elapses:
     const mathkata::vec2 end(10.0f, 0.0f);
     // Update the position of an object every 100ms.
     for (float time = 0.0f; time < 1.1f; time += 0.1f) {
-      mathkata::vec2 position = mathkata::Lerp(start, end, time);
+      mathkata::vec2 position = mathkata::lerp(start, end, time);
       // Draw object.
       // Wait 100ms.
     }
@@ -76,8 +76,8 @@ specified by a [Vector][] could be moved over a range as time elapses:
 
 <br>
 
-  [AllocateAligned()]: @ref mathkata_AllocateAligned
-  [FreeAligned()]: @ref mathkata_FreeAligned
+  [allocateAligned()]: @ref mathkata_allocateAligned
+  [freeAligned()]: @ref mathkata_freeAligned
   [MathKata]: @ref mathkata_overview
   [SIMD]: http://en.wikipedia.org/wiki/SIMD
   [Vector]: @ref mathkata::Vector

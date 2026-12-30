@@ -57,12 +57,14 @@ modify code generation, see [Build Configurations][] for more details.
 
 ## Supporting Additional Architectures
 
-[MathKata][]'s [SIMD][] implementation uses [vectorial][] as an abstraction
-layer for common [SIMD][] instructions and data types.  To support additional
-architectures, contributors can add support for new [SIMD][] instructions and
-data types to the [vectorial][] project and then modify the code in
-mathkata/utilities.h to define the macro <code>MATHKATA_COMPILE_WITH_SIMD</code>
-for the new architecture.
+[MathKata][]'s [SIMD][] implementation uses [xsimd][] as an abstraction layer for
+common [SIMD][] instructions and data types.  To support an additional
+architecture that [xsimd][] supports, define the macro
+<code>MATHKATA_COMPILE_WITH_SIMD</code> for it in mathkata/utilities.h, and select
+its 128-bit [xsimd][] architecture in mathkata/internal/simd_helpers.h.
+
+Visual Studio builds for ARM64 use scalar code, because [xsimd][] does not support
+[NEON][] with that compiler.
 
   [ARM]: http://en.wikipedia.org/wiki/ARM_architecture
   [API reference]: @ref mathkata_api_reference
@@ -72,7 +74,7 @@ for the new architecture.
   [quaternion]: http://en.wikipedia.org/wiki/Quaternion
   [OpenGL]: http://www.opengl.org/
   [MathKata]: @ref mathkata_overview
-  [vectorial]: http://github.com/scoopr/vectorial
+  [xsimd]: https://github.com/xtensor-stack/xsimd
   [SIMD]: http://en.wikipedia.org/wiki/SIMD
   [SSE]: http://en.wikipedia.org/wiki/Streaming_SIMD_Extensions
   [x86]: http://en.wikipedia.org/wiki/X86

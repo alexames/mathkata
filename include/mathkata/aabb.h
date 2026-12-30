@@ -16,6 +16,10 @@
 #ifndef MATHKATA_AABB_H_
 #define MATHKATA_AABB_H_
 
+#include <limits>
+#include <span>
+
+#include "mathkata/matrix.h"
 #include "mathkata/vector.h"
 
 namespace mathkata {
@@ -45,7 +49,7 @@ struct AABB {
   /// @brief Create an AABB without assigning the corners.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit AABB(UninitializedTag tag)
+  explicit constexpr AABB(UninitializedTag tag)
       : min(Vector<T, N>::uninitialized()), max(Vector<T, N>::uninitialized()) {
     static_cast<void>(tag);
   }
@@ -62,7 +66,7 @@ struct AABB {
   /// first would be a wasted store.
   ///
   /// @return An AABB with indeterminate corners.
-  static inline AABB<T, N> uninitialized() {
+  static constexpr AABB<T, N> uninitialized() {
     return AABB<T, N>(UninitializedTag{});
   }
 
@@ -94,18 +98,42 @@ struct AABB {
     return AABB<T, N>(center - extents, center + extents);
   }
 
+  /// @brief Create an AABB that contains no points.
+  ///
+  /// Use it as the start value when growing a box with expand() or merge().
+  static constexpr AABB<T, N> empty() {
+    using Limits = std::numeric_limits<T>;
+    if constexpr (Limits::has_infinity) {
+      return AABB<T, N>(Vector<T, N>(Limits::infinity()),
+                        Vector<T, N>(-Limits::infinity()));
+    } else {
+      return AABB<T, N>(Vector<T, N>(Limits::max()),
+                        Vector<T, N>(Limits::lowest()));
+    }
+  }
+
+  /// @brief Create the smallest AABB that contains every one of some points.
+  ///
+  /// @param points The points to contain.
+  /// @return The bounding box, which is empty() if there are no points.
+  static constexpr AABB<T, N> fromPoints(std::span<const Vector<T, N>> points) {
+    AABB<T, N> result = empty();
+    for (const Vector<T, N>& point : points) result.expand(point);
+    return result;
+  }
+
   /// @brief Calculate the center point of the bounding box.
   ///
   /// @return The center point as a Vector.
   constexpr Vector<T, N> center() const {
-    return (min + max) * static_cast<T>(0.5);
+    return (min + max) / static_cast<T>(2);
   }
 
   /// @brief Calculate the half-size (extents) of the bounding box.
   ///
   /// @return The half-size vector from center to max corner.
   constexpr Vector<T, N> extents() const {
-    return (max - min) * static_cast<T>(0.5);
+    return (max - min) / static_cast<T>(2);
   }
 
   /// @brief Calculate the full size of the bounding box.
@@ -144,7 +172,9 @@ struct AABB {
   ///
   /// @param other The AABB to test for overlap.
   /// @return true if the two AABBs overlap (including touching boundaries).
+  ///         An empty AABB never does.
   constexpr bool intersects(const AABB<T, N>& other) const {
+    if (isEmpty() || other.isEmpty()) return false;
     for (int i = 0; i < N; ++i) {
       if (other.max[i] < min[i] || other.min[i] > max[i]) {
         return false;
@@ -155,8 +185,8 @@ struct AABB {
 
   /// @brief Compute the intersection of this AABB with another.
   ///
-  /// If the two AABBs do not overlap, the result is degenerate (min > max
-  /// in one or more dimensions).
+  /// If the two AABBs do not overlap, isEmpty() is true for the result (min >
+  /// max in one or more dimensions).
   /// @param other The AABB to intersect with.
   /// @return The intersection AABB.
   constexpr AABB<T, N> intersection(const AABB<T, N>& other) const {
@@ -164,30 +194,65 @@ struct AABB {
                       Vector<T, N>::min(max, other.max));
   }
 
+  /// @brief Whether this AABB contains no points, because min > max.
+  ///
+  /// This is how intersection() reports that two AABBs do not overlap.
+  constexpr bool isEmpty() const {
+    for (int i = 0; i < N; ++i) {
+      if (min[i] > max[i]) return true;
+    }
+    return false;
+  }
+
+  /// @brief Find the point of this AABB that is nearest to another point.
+  ///
+  /// @pre The AABB must not be empty.
+  /// @param point The point to search from.
+  /// @return The nearest point, which is @p point itself if it is inside.
+  constexpr Vector<T, N> closestPoint(const Vector<T, N>& point) const {
+    return clamp(point, min, max);
+  }
+
+  /// @brief Calculate the AABB of this box after a transformation.
+  ///
+  /// @param m Affine matrix to transform the box with.
+  /// @return The smallest AABB that contains the transformed box. An empty box
+  ///         is returned unchanged.
+  constexpr AABB<T, N> transformed(const Matrix<T, 4>& m) const {
+    static_assert(N == 3, "transformed() is only defined for 3D boxes.");
+    if (isEmpty()) return *this;
+    const Vector<T, 3> half = extents();
+    const Vector<T, 3> new_center = m * center();
+    const Vector<T, 3> new_half = abs(m.getColumn(0).xyz()) * half.x
+                                  + abs(m.getColumn(1).xyz()) * half.y
+                                  + abs(m.getColumn(2).xyz()) * half.z;
+    return AABB<T, N>(new_center - new_half, new_center + new_half);
+  }
+
   /// @brief Compute the bounding union of this AABB with another.
   ///
   /// @param other The AABB to union with.
-  /// @return The smallest AABB that contains both this and other.
+  /// @return The smallest AABB that contains both this and other. An empty AABB
+  ///         adds nothing to the other one.
   constexpr AABB<T, N> merge(const AABB<T, N>& other) const {
+    if (isEmpty()) return other;
+    if (other.isEmpty()) return *this;
     return AABB<T, N>(Vector<T, N>::min(min, other.min),
                       Vector<T, N>::max(max, other.max));
   }
 
   /// @brief expand this AABB to include a point.
   ///
-  /// @param point The point to include.
+  /// @param point The point to include. It becomes the whole box if this AABB
+  ///        is empty.
   constexpr void expand(const Vector<T, N>& point) {
-    min = Vector<T, N>::min(min, point);
-    max = Vector<T, N>::max(max, point);
+    expand(AABB<T, N>(point, point));
   }
 
   /// @brief expand this AABB to include another AABB.
   ///
   /// @param other The AABB to include.
-  constexpr void expand(const AABB<T, N>& other) {
-    min = Vector<T, N>::min(min, other.min);
-    max = Vector<T, N>::max(max, other.max);
-  }
+  constexpr void expand(const AABB<T, N>& other) { *this = merge(other); }
 };
 /// @}
 

@@ -22,7 +22,8 @@ For example, a 2-dimensional floating point vector variable is declared using
 the following:
 
 ~~~{.cpp}
-    mathkata::Vector<float, 2> vector;
+    auto vector =
+        mathkata::Vector<float, 2>::uninitialized();
 ~~~
 
 To eliminate the need for explicit template instantiation, [GLSL][] style
@@ -32,7 +33,8 @@ style `typedef` a 2-dimensional floating point vector variable is declared
 using the following:
 
 ~~~{.cpp}
-    math::vec2 vector;
+    auto vector =
+        mathkata::vec2::uninitialized();
 ~~~
 
 ## Initialization  {#mathkata_guide_vectors_initialization}
@@ -78,10 +80,10 @@ It's also possible to read elements from 2, 3 and 4-dimensional vectors using
 
 ~~~{.cpp}
     const mathkata::vec4 vector(1.0f, 2.0f, 3.0f, 4.0f);
-    float x = vector.x();
-    float y = vector.y();
-    float z = vector.z();
-    float w = vector.w();
+    float x = vector.x;
+    float y = vector.y;
+    float z = vector.z;
+    float w = vector.w;
 ~~~
 
 Similar to [GLSL][], [Vector][] provides accessors which allow a subset of
@@ -89,7 +91,7 @@ elements to be accessed:
 
 ~~~{.cpp}
     const mathkata::vec3 vector1(1.0f, 2.0f, 3.0f);
-    mathkata::vec3 xy = vector1.xy();
+    mathkata::vec2 xy = vector1.xy();
 ~~~
 
 ## Assignment    {#mathkata_guide_vectors_assignment}
@@ -131,7 +133,7 @@ Subtraction is similar to addition:
 
 ~~~{.cpp}
     const mathkata::vec2 vector1(4.0f, 6.0f), vector2(3.0f, 4.0f);
-    mathkata::vec2 vector3 = vector2 - vector1;
+    mathkata::vec2 vector3 = vector1 - vector2;
 ~~~
 
 Multiplication is performed component-wise, which means that each component
@@ -140,25 +142,27 @@ in the operation:
 
 ~~~{.cpp}
     const mathkata::vec2 vector1(2.0f, 0.5f), vector2(3.0f, 10.0f);
-    vector3 = vector1 * vector2;
+    mathkata::vec2 vector3 =
+        mathkata::vec2::hadamardProduct(vector1, vector2);
 ~~~
 
 The above results in the values `(6.0f, 5.0f)` stored in `vector3` while
 preserving the values of `vector1` and `vector2`.
 
-Similar to the other operators, multiplication can be performed in place:
+The result can replace one of the operands:
 
 ~~~{.cpp}
     mathkata::vec2 vector1(2.0f, 0.5f);
     const mathkata::vec2 vector2(3.0f, 10.0f);
-    vector1 *= vector2;
+    vector1 = mathkata::vec2::hadamardProduct(vector1, vector2);
 ~~~
 
 Division is also a component-wise operation:
 
 ~~~{.cpp}
     const mathkata::vec2 vector1(4.0f, 4.0f), vector2(2.0f, 4.0f);
-    vector3 = vector1 / vector2;
+    mathkata::vec2 vector3 =
+        mathkata::vec2::hadamardDivide(vector1, vector2);
 ~~~
 
 The above results in the values `(2.0f, 1.0f)` stored in `vector3` while
@@ -182,38 +186,38 @@ For example, the following initializes a 2-dimensional vector with the X-axis:
 that are utilized by graphics and games developers.
 
 For example, the length of a [Vector][] is calculated using
-[Length()](@ref mathkata::Vector::Length):
+[length()](@ref mathkata::Vector::length):
 
 ~~~{.cpp}
     const mathkata::vec2 vector(3.0f, 4.0f);
-    float length = vector.Length();
+    float length = vector.length();
 ~~~
 
 The projection of one [Vector][] onto another (dot product) can be calculated
-using [DotProduct()](@ref mathkata::Vector::DotProduct).  For example, the
+using [dotProduct()](@ref mathkata::Vector::dotProduct).  For example, the
 following calculates the projection of a vector onto the X-axis:
 
 ~~~{.cpp}
-  float projection = mathkata::vec2::DotProduct(mathkata::vec2(5.0f, 2.0f),
+  float projection = mathkata::vec2::dotProduct(mathkata::vec2(5.0f, 2.0f),
                                               mathkata::kAxisX2f);
 ~~~
 
 It's possible to normalize (scale to a length of 1) a vector in-place using
-[Normalize()](@ref mathkata::Vector::Normalize) or out-of-place using
-[Normalized()](@ref mathkata::Vector::Normalized).  For example, the following
+[normalize()](@ref mathkata::Vector::normalize) or out-of-place using
+[normalized()](@ref mathkata::Vector::normalized).  For example, the following
 normalizes the vector in-place:
 
 ~~~{.cpp}
     mathkata::vec2 vector(3.0f, 4.0f);
-    vector.Normalize();
+    vector.normalize();
 ~~~
 
 The cross product of two 3-dimensional [Vectors][] (the vector perpendicular
 to two vectors) can be calculated using
-[CrossProduct()](@ref mathkata::Vector::CrossProduct), for example:
+[crossProduct()](@ref mathkata::Vector::crossProduct), for example:
 
 ~~~{.cpp}
-    mathkata::vec3 zaxis = mathkata::vec3::CrossProduct(mathkata::kAxisX3f,
+    mathkata::vec3 zaxis = mathkata::vec3::crossProduct(mathkata::kAxisX3f,
                                                     mathkata::kAxisY3f);
 ~~~
 
@@ -228,7 +232,7 @@ defined by the points use:
     mathkata::vec3 vector1 = point2 - point1;
     mathkata::vec3 vector2 = point3 - point1;
 
-    mathkata::vec3 normal = Vector<float, 3>::CrossProduct(vector2, vector1);
+    mathkata::vec3 normal = Vector<float, 3>::crossProduct(vector2, vector1);
 ~~~
 
 # Other Operations    {#mathkata_guide_vectors_other}
@@ -236,8 +240,12 @@ defined by the points use:
 In addition, to basic arithmetic and geometric operations, [Vector][] also
 implements functions to perform the following:
 
-   * [Lerp](@ref mathkata::Vector::Lerp) to linearly interpolate between two
-     vectors.
+   * [lerp](@ref mathkata::Vector::lerp) to linearly interpolate between two
+     vectors, and `smoothstep()` to do so with a gentle start and end.
+   * `abs()`, `floor()` and `ceil()` for each element.
+   * `approxEqual()` to compare with a tolerance.
+   * `normalizedOr()` to normalize a vector that may be zero.
+   * `std::hash`, so vectors can be keys of unordered containers.
 
 # Packing    {#mathkata_guide_vectors_packing}
 
@@ -252,7 +260,7 @@ For example, to pack (store) an unpacked to packed vector:
     mathkata::vec3_packed packed = vector;
 ~~~
 
-Since [VectorPacked][] is plain-old-data (POD) it can be cast to an array
+Since [VectorPacked][] is trivially copyable it can be cast to an array
 of elements of the same type used by the [Vector][] so it's possible to use
 an array of [VectorPacked][] data structures to contiguous arrays of data like
 vertex buffers.
@@ -261,7 +269,7 @@ Similarly, [VectorPacked][] can be used to deserialize (load) data into
 [Vector][]:
 
 ~~~{.cpp}
-    VectorPacked<float, 3> packed = { 3, 2, 1 };
+    VectorPacked<float, 3> packed = { 3.0f, 2.0f, 1.0f };
     Vector<float, 3> vector(packed);
 ~~~
 

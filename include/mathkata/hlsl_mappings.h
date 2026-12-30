@@ -63,6 +63,13 @@ typedef Vector<uint, 3> uint3;
 /// 4-dimensional <code>uint</code> Vector.
 typedef Vector<uint, 4> uint4;
 
+/// 2-dimensional <code>double</code> Vector.
+typedef Vector<double, 2> double2;
+/// 3-dimensional <code>double</code> Vector.
+typedef Vector<double, 3> double3;
+/// 4-dimensional <code>double</code> Vector.
+typedef Vector<double, 4> double4;
+
 /// 1x1 <code>float</code> Matrix.
 typedef Matrix<float, 1, 1> float1x1;
 /// 2x2 <code>float</code> Matrix.

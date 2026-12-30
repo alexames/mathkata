@@ -16,8 +16,11 @@
 #ifndef MATHKATA_SPHERE_H_
 #define MATHKATA_SPHERE_H_
 
+#include <cassert>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <span>
 
 #include "mathkata/vector.h"
 
@@ -53,7 +56,7 @@ struct Sphere {
   /// @brief Create a Sphere without assigning the members.
   ///
   /// @param tag Unused; selects this constructor.
-  explicit Sphere(UninitializedTag tag)
+  explicit constexpr Sphere(UninitializedTag tag)
       : center(Vector<T, N>::uninitialized()) {
     static_cast<void>(tag);
   }
@@ -70,7 +73,7 @@ struct Sphere {
   /// first would be a wasted store.
   ///
   /// @return A Sphere with indeterminate members.
-  static inline Sphere<T, N> uninitialized() {
+  static constexpr Sphere<T, N> uninitialized() {
     return Sphere<T, N>(UninitializedTag{});
   }
 
@@ -80,6 +83,46 @@ struct Sphere {
   /// @param radius The radius of the sphere.
   constexpr Sphere(const Vector<T, N>& center, T radius)
       : center(center), radius(radius) {}
+
+  /// @brief Create a small sphere that contains every one of some points.
+  ///
+  /// This uses Ritter's method, which takes linear time. The radius is usually
+  /// within a few percent of the smallest possible one.
+  ///
+  /// @pre There must be at least one point.
+  /// @param points The points to contain.
+  /// @return The bounding sphere.
+  static inline Sphere<T, N> fromPoints(std::span<const Vector<T, N>> points) {
+    assert(!points.empty());
+    const auto farthest = [&points](const Vector<T, N>& from) {
+      const Vector<T, N>* best = &points[0];
+      for (const Vector<T, N>& point : points) {
+        if (Vector<T, N>::distanceSquared(from, point)
+            > Vector<T, N>::distanceSquared(from, *best)) {
+          best = &point;
+        }
+      }
+      return *best;
+    };
+    // Start with two points that are far apart, then grow the sphere just
+    // enough for each point that is outside.
+    const Vector<T, N> a = farthest(points[0]);
+    const Vector<T, N> b = farthest(a);
+    Sphere<T, N> result((a + b) / T(2), Vector<T, N>::distance(a, b) / T(2));
+    for (const Vector<T, N>& point : points) {
+      result = result.merge(Sphere<T, N>(point, T(0)));
+    }
+    // Fit the radius to the final center, rounding up so that contains() is
+    // true for every point.
+    const T radius_squared =
+        Vector<T, N>::distanceSquared(result.center, farthest(result.center));
+    result.radius = std::sqrt(radius_squared);
+    while (result.radius * result.radius < radius_squared) {
+      result.radius =
+          std::nextafter(result.radius, std::numeric_limits<T>::infinity());
+    }
+    return result;
+  }
 
   /// @brief Check whether a point is inside (or on the boundary of) the sphere.
   ///
@@ -107,6 +150,20 @@ struct Sphere {
     T sum_radii = radius + other.radius;
     return Vector<T, N>::distanceSquared(center, other.center)
            <= sum_radii * sum_radii;
+  }
+
+  /// @brief Calculate the smallest sphere that contains this one and another.
+  ///
+  /// @param other The sphere to merge with.
+  /// @return The bounding sphere of both.
+  inline Sphere<T, N> merge(const Sphere<T, N>& other) const {
+    if (contains(other)) return *this;
+    if (other.contains(*this)) return other;
+    const Vector<T, N> offset = other.center - center;
+    const T distance = offset.length();
+    const T merged_radius = (distance + radius + other.radius) / T(2);
+    return Sphere<T, N>(center + offset * ((merged_radius - radius) / distance),
+                        merged_radius);
   }
 
   /// @brief Calculate the area of a 2D circle (N=2).

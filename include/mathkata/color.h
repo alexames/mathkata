@@ -17,6 +17,7 @@
 #define MATHKATA_COLOR_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "mathkata/vector.h"
@@ -54,7 +55,7 @@ struct Color {
   /// Each component is divided by 255 to produce a value in [0, 1].
   ///
   /// @return A Vector<float, 4> with normalized RGBA values.
-  inline Vector<float, 4> toNormalized() const {
+  constexpr Vector<float, 4> toNormalized() const {
     return Vector<float, 4>(
         static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
         static_cast<float>(b) / 255.0f, static_cast<float>(a) / 255.0f);
@@ -62,16 +63,42 @@ struct Color {
 
   /// @brief Create a color from a normalized float vector.
   ///
-  /// Each component is multiplied by 255 and clamped to [0, 255].
+  /// Each component is multiplied by 255 and clamped to [0, 255]. A component
+  /// that is not a number becomes 0.
   ///
   /// @param v A Vector<float, 4> with RGBA values in [0, 1].
   /// @return The corresponding Color.
-  static inline Color fromNormalized(const Vector<float, 4>& v) {
-    return Color(
-        static_cast<uint8_t>(std::clamp(v[0], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[1], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[2], 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<uint8_t>(std::clamp(v[3], 0.0f, 1.0f) * 255.0f + 0.5f));
+  static constexpr Color fromNormalized(const Vector<float, 4>& v) {
+    return Color(toByte(v[0]), toByte(v[1]), toByte(v[2]), toByte(v[3]));
+  }
+
+  /// @brief Convert this sRGB color to linear light.
+  ///
+  /// Do lighting and blending with linear values.
+  ///
+  /// @return Red, green and blue in linear light from 0 to 1, and the alpha,
+  ///         which is always linear.
+  inline Vector<float, 4> toLinear() const {
+    const auto decode = [](float value) {
+      return value <= 0.04045f ? value / 12.92f
+                               : std::pow((value + 0.055f) / 1.055f, 2.4f);
+    };
+    const Vector<float, 4> v = toNormalized();
+    return Vector<float, 4>(decode(v[0]), decode(v[1]), decode(v[2]), v[3]);
+  }
+
+  /// @brief Create an sRGB color from linear light. This undoes toLinear().
+  ///
+  /// @param v Linear red, green and blue, and alpha. Values are clamped to
+  ///        [0, 1].
+  static inline Color fromLinear(const Vector<float, 4>& v) {
+    const auto encode = [](float value) {
+      return value <= 0.0031308f
+                 ? value * 12.92f
+                 : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
+    };
+    return fromNormalized(
+        Vector<float, 4>(encode(v[0]), encode(v[1]), encode(v[2]), v[3]));
   }
 
   /// @brief Add a color to this color with clamping.
@@ -84,11 +111,13 @@ struct Color {
   }
 
   /// @brief Subtract a color from this color with clamping.
+  ///
+  /// The alpha of this color is kept. Otherwise the difference of two opaque
+  /// colors would be invisible.
   constexpr Color& operator-=(const Color& rhs) {
     r = static_cast<uint8_t>(std::max(static_cast<int>(r) - rhs.r, 0));
     g = static_cast<uint8_t>(std::max(static_cast<int>(g) - rhs.g, 0));
     b = static_cast<uint8_t>(std::max(static_cast<int>(b) - rhs.b, 0));
-    a = static_cast<uint8_t>(std::max(static_cast<int>(a) - rhs.a, 0));
     return *this;
   }
 
@@ -115,6 +144,14 @@ struct Color {
   static const Color Magenta;
   static const Color Transparent;
   /// @}
+
+ private:
+  /// @brief Convert a component from [0, 1] to [0, 255] with rounding.
+  static constexpr uint8_t toByte(float value) {
+    // Written so that a value that is not a number fails the first test.
+    if (!(value > 0.0f)) return 0;
+    return static_cast<uint8_t>(std::min(value, 1.0f) * 255.0f + 0.5f);
+  }
 };
 
 inline constexpr Color Color::Black{0, 0, 0};
@@ -142,8 +179,8 @@ constexpr Color operator+(const Color& lhs, const Color& rhs) {
 /// @brief Subtract a color from another with clamping.
 ///
 /// @param lhs Color to subtract from.
-/// @param rhs Color to subtract.
-/// @return The clamped difference.
+/// @param rhs Color to subtract. Its alpha is ignored.
+/// @return The clamped difference, with the alpha of @p lhs.
 constexpr Color operator-(const Color& lhs, const Color& rhs) {
   Color result = lhs;
   result -= rhs;
@@ -161,6 +198,20 @@ constexpr Color operator*(const Color& lhs, const Color& rhs) {
   Color result = lhs;
   result *= rhs;
   return result;
+}
+
+/// @brief Interpolate between two colors, including their alpha.
+///
+/// This blends the sRGB values directly. For blending that matches light, use
+/// toLinear(), Vector::lerp() and fromLinear().
+///
+/// @param a Color for a @p percent of 0.
+/// @param b Color for a @p percent of 1.
+/// @param percent Value between 0 and 1.
+/// @return The interpolated color.
+constexpr Color lerp(const Color& a, const Color& b, float percent) {
+  return Color::fromNormalized(
+      Vector<float, 4>::lerp(a.toNormalized(), b.toNormalized(), percent));
 }
 
 /// @brief Check if two colors are identical.

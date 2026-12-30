@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+if(@mathkata_enable_simd@)
+  find_dependency(xsimd)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/mathkataTargets.cmake")
+check_required_components(mathkata)

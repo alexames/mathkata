@@ -108,7 +108,7 @@ TEST_F(ColorTests, Subtraction) {
   EXPECT_EQ(result.r, 50);
   EXPECT_EQ(result.g, 50);
   EXPECT_EQ(result.b, 180);
-  EXPECT_EQ(result.a, 100);
+  EXPECT_EQ(result.a, 150);
 }
 
 TEST_F(ColorTests, SubtractionUnderflow) {
@@ -118,7 +118,7 @@ TEST_F(ColorTests, SubtractionUnderflow) {
   EXPECT_EQ(result.r, 0);
   EXPECT_EQ(result.g, 0);
   EXPECT_EQ(result.b, 0);
-  EXPECT_EQ(result.a, 0);
+  EXPECT_EQ(result.a, 50);
 }
 
 // --- Modulation ---
@@ -176,7 +176,7 @@ TEST_F(ColorTests, CompoundSubtraction) {
   EXPECT_EQ(c.r, 50);
   EXPECT_EQ(c.g, 20);
   EXPECT_EQ(c.b, 180);
-  EXPECT_EQ(c.a, 50);
+  EXPECT_EQ(c.a, 100);
 }
 
 TEST_F(ColorTests, CompoundModulation) {

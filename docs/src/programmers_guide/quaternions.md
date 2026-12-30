@@ -16,7 +16,8 @@ The [Quaternions][] template takes a single argument which specifies the
 floating point type of each element in the class:
 
 ~~~{.cpp}
-    mathkata::Quaternion<float> quaternion;
+    auto quaternion =
+        mathkata::Quaternion<float>::uninitialized();
 ~~~
 
 ## Initialization  {#mathkata_guide_quaternions_initialization}
@@ -64,7 +65,7 @@ The array operator returns a reference to an element in the [Quaternion][]
 which can be updated:
 
 ~~~{.cpp}
-    mathkata::Quaternion<float> quaternion;
+    auto quaternion = mathkata::Quaternion<float>::uninitialized();
     quaternion[0] = 0.5f;
     quaternion[1] = 0.76f;
     quaternion[2] = 0.38f;
@@ -75,25 +76,36 @@ which can be updated:
 
 [Quaternion][] provides a number of ways to create a rotation or orientation:
 
-   * [Quaternion::FromAngleAxis()](@ref mathkata::Quaternion::FromAngleAxis)
-   * [Quaternion::FromEulerAngles()](@ref mathkata::Quaternion::FromEulerAngles)
-   * [Quaternion::FromMatrix()](@ref mathkata::Quaternion::FromMatrix)
+   * [Quaternion::fromAngleAxis()](@ref mathkata::Quaternion::fromAngleAxis)
+   * [Quaternion::fromEulerAngles()](@ref mathkata::Quaternion::fromEulerAngles)
+   * [Quaternion::fromMatrix()](@ref mathkata::Quaternion::fromMatrix)
 
 For example, to create a [Quaternion][] which rotates PI / 2 radians around
 the X-axis:
 
 ~~~{.cpp}
     mathkata::Quaternion<float> quaternion =
-        mathkata::Quaternion<float>::FromAngleAxis(
-            M_PI / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
+        mathkata::Quaternion<float>::fromAngleAxis(
+            mathkata::kPi / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
 ~~~
 
 The rotation of PI / 2 radians around the X-axis can also be achieved with:
 
 ~~~{.cpp}
     mathkata::Quaternion<float> quaternion =
-        mathkata::Quaternion<float>::FromEulerAngles(
-            mathkata::vec3(M_PI / 2.0f, 0.0f, 0.0f));
+        mathkata::Quaternion<float>::fromEulerAngles(
+            mathkata::vec3(mathkata::kPi / 2.0f, 0.0f, 0.0f));
+~~~
+
+The rotation about the x axis is applied first, then y, then z. Pass a
+[EulerOrder](@ref mathkata::EulerOrder) to use another order:
+
+~~~{.cpp}
+    // Angles are always given for the x, y and z axes, in that order.
+    const mathkata::vec3 angles(0.1f, 0.2f, 0.3f);
+    mathkata::Quaternion<float> quaternion =
+        mathkata::Quaternion<float>::fromEulerAngles(
+            angles, mathkata::EulerOrder::kZYX);
 ~~~
 
 Similarly, a quaternion can be constructed from an existing rotation matrix
@@ -102,37 +114,37 @@ using:
 ~~~{.cpp}
     // Assuming rotation_matrix is an existing matrix.
     mathkata::Quaternion<float> quaternion =
-        mathkata::Quaternion<float>::FromMatrix(rotation_matrix);
+        mathkata::Quaternion<float>::fromMatrix(rotation_matrix);
 ~~~
 
 In addition, methods are provided to calculate an angle / axis pair,
 Euler angles, or rotation matrix from a [Quaternion][]:
 
-   * [Quaternion::ToAngleAxis()](@ref mathkata::Quaternion::ToAngleAxis)
-   * [Quaternion::ToEulerAngles()](@ref mathkata::Quaternion::ToEulerAngles)
-   * [Quaternion::ToMatrix()](@ref mathkata::Quaternion::ToMatrix)
+   * [Quaternion::toAngleAxis()](@ref mathkata::Quaternion::toAngleAxis)
+   * [Quaternion::toEulerAngles()](@ref mathkata::Quaternion::toEulerAngles)
+   * [Quaternion::toMatrix()](@ref mathkata::Quaternion::toMatrix)
 
 For example, to calculate the angle and axis from a [Quaternion][]:
 
 ~~~{.cpp}
     // Assuming "quaternion" is an existing float quaternion.
     float angle;
-    mathkata::vec3 axis;
-    quaternion.ToAngleAxis(&angle, &axis);
+    auto axis = mathkata::vec3::uninitialized();
+    quaternion.toAngleAxis(&angle, &axis);
 ~~~
 
 To calculate a vector of Euler angles from a [Quaternion][]
 
 ~~~{.cpp}
     // Assuming "quaternion" is an existing float quaternion.
-    mathkata::vec3 euler_angles = quaternion.ToEulerAngles();
+    mathkata::vec3 euler_angles = quaternion.toEulerAngles();
 ~~~
 
 Finally, to convert a [Quaternion][] to a rotation matrix:
 
 ~~~{.cpp}
     // Assuming "quaternion" is an existing float quaternion.
-    mathkata::Matrix<float, 3> rotation_matrix = quaternion.ToMatrix();
+    mathkata::Matrix<float, 3> rotation_matrix = quaternion.toMatrix();
 ~~~
 
 # Manipulation    {#mathkata_guide_quaternions_manipulation}
@@ -146,25 +158,23 @@ by PI radians around the X axis:
 
 ~~~{.cpp}
     mathkata::Quaternion<float> quaternion_pi_by_2_around_x =
-        mathkata::Quaternion<float>::FromAngleAxis(
-            M_PI / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
+        mathkata::Quaternion<float>::fromAngleAxis(
+            mathkata::kPi / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
     mathkata::Quaternion<float> quaternion_pi_around_x =
         quaternion_pi_by_2_around_x * quaternion_pi_by_2_around_x;
 ~~~
 
-It's also possible to multiply a [Quaternion][] with a scalar to scale the
-existing rotation expressed by the object.
-
-For example, if a quaternion that rotates by PI / 2 radians around
-the X axis is multiplied by 2 it will result in a quaternion that rotates
-by PI radians around the X axis:
+The angle of a rotation is scaled with
+[Quaternion::scaleAngle()](@ref mathkata::Quaternion::scaleAngle). Multiplying a
+[Quaternion][] by a scalar is different: it scales each component, which does
+not give a rotation.
 
 ~~~{.cpp}
     mathkata::Quaternion<float> quaternion_pi_by_2_around_x =
-        mathkata::Quaternion<float>::FromAngleAxis(
-            M_PI / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
+        mathkata::Quaternion<float>::fromAngleAxis(
+            mathkata::kPi / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
     mathkata::Quaternion<float> quaternion_pi_around_x =
-        quaternion_pi_by_2_around_x * 2.0f;
+        quaternion_pi_by_2_around_x.scaleAngle(2.0f);
 ~~~
 
 In addition, [Quaternion][] provides the ability to perform
@@ -177,39 +187,39 @@ by the following:
 ~~~{.cpp}
     // Assuming "quaternion1" and "quaternion2" represent arbitrary rotations.
     mathkata::Quaternion<float> quaternion3 =
-        mathkata::Quaternion<float>(quaternion1, quaternion2, 0.5f);
+        mathkata::Quaternion<float>::slerp(quaternion1, quaternion2, 0.5f);
 ~~~
 
 Finally, the inverse (opposite rotation) of a [Quaternion][] is calculated
-using [Quaternion::Inverse()](@ref mathkata::Quaternion::Inverse).  For example,
+using [Quaternion::inverse()](@ref mathkata::Quaternion::inverse).  For example,
 if a [Quaternion][] represents a rotation PI / 2 radians around the X axis
-the rotation -PI / 2 degrees around the X axis can be calculated by:
+the rotation -PI / 2 radians around the X axis can be calculated by:
 
 ~~~{.cpp}
     const mathkata::Quaternion<float> quaternion =
-        mathkata::Quaternion<float>::FromAngleAxis(
-            M_PI / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
-    mathkata::Quaternion<float> inverse_rotation = quaternion.Inverse();
+        mathkata::Quaternion<float>::fromAngleAxis(
+            mathkata::kPi / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
+    mathkata::Quaternion<float> inverse_rotation = quaternion.inverse();
 ~~~
 
 # Application    {#mathkata_guide_quaternions_application}
 
-A rotation expressed by a [Quaternion][] is applied to a [Vector][] by
-multiplying the [Quaternion][] with the [Vector][].
+A rotation expressed by a [Quaternion][] is applied to a [Vector][] with
+[Quaternion::rotate()](@ref mathkata::Quaternion::rotate).
 
 For example, to rotate a [Vector][] by PI / 2 radians around the X axis:
 
 ~~~{.cpp}
     const mathkata::vec3 vector(0.0f, 1.0f, 0.0f);
     const mathkata::Quaternion<float> quaternion =
-        mathkata::Quaternion<float>::FromAngleAxis(
-            M_PI / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
-    mathkata::vec3 rotated_vector = quaternion * vector;
+        mathkata::Quaternion<float>::fromAngleAxis(
+            mathkata::kPi / 2.0f, mathkata::vec3(1.0f, 0.0f, 0.0f));
+    mathkata::vec3 rotated_vector = quaternion.rotate(vector);
 ~~~
 
 When  applying rotations to a large number of vectors or points
 (e.g transforming a set of vertices) it is easier to use
-[Quaternion::ToMatrix()](@ref mathkata::Quaternion::ToMatrix) to calculate
+[Quaternion::toMatrix()](@ref mathkata::Quaternion::toMatrix) to calculate
 the rotation matrix and apply the same transform to the set of vectors.
 
 <br>

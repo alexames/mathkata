@@ -29,9 +29,17 @@
 
 #ifdef MATHKATA_COMPILE_WITH_SIMD
 
+#include <type_traits>
+
 #include "mathkata/internal/simd_helpers.h"
 
 namespace mathkata {
+
+/// @cond MATHKATA_INTERNAL
+template <>
+constexpr Vector<float, 4> operator*(const Matrix<float, 4, 4>& m,
+                                     const Vector<float, 4>& v);
+/// @endcond
 
 /// @cond MATHKATA_INTERNAL
 /// @brief SIMD-optimized 4x4 float matrix multiplication.
@@ -42,9 +50,13 @@ namespace mathkata {
 ///           + m1.col2 * splat(m2_col.z)
 ///           + m1.col3 * splat(m2_col.w)
 template <>
-inline void TimesHelper(const Matrix<float, 4, 4>& m1,
-                        const Matrix<float, 4, 4>& m2,
-                        Matrix<float, 4, 4>* out_m) {
+constexpr void timesHelper(const Matrix<float, 4, 4>& m1,
+                           const Matrix<float, 4, 4>& m2,
+                           Matrix<float, 4, 4>* out_m) {
+  if (std::is_constant_evaluated()) {
+    for (int i = 0; i < 4; ++i) out_m->getColumn(i) = m1 * m2.getColumn(i);
+    return;
+  }
   const simd4f c0 = m1.getColumn(0).simd4;
   const simd4f c1 = m1.getColumn(1).simd4;
   const simd4f c2 = m1.getColumn(2).simd4;
@@ -67,8 +79,12 @@ inline void TimesHelper(const Matrix<float, 4, 4>& m1,
 /// result = col0 * splat(v.x) + col1 * splat(v.y)
 ///        + col2 * splat(v.z) + col3 * splat(v.w)
 template <>
-inline Vector<float, 4> operator*(const Matrix<float, 4, 4>& m,
-                                  const Vector<float, 4>& v) {
+constexpr Vector<float, 4> operator*(const Matrix<float, 4, 4>& m,
+                                     const Vector<float, 4>& v) {
+  if (std::is_constant_evaluated()) {
+    return m.getColumn(0) * v.x + m.getColumn(1) * v.y + m.getColumn(2) * v.z
+           + m.getColumn(3) * v.w;
+  }
   const simd4f c0 = m.getColumn(0).simd4;
   const simd4f c1 = m.getColumn(1).simd4;
   const simd4f c2 = m.getColumn(2).simd4;

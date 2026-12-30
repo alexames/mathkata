@@ -106,6 +106,10 @@ struct Rect {
 
   /// @brief Tests whether another rect overlaps with this rect.
   ///
+  /// @note Rects that only share an edge or corner do not overlap, so tiled
+  /// rects do not intersect their neighbors. AABB::intersects() differs: it
+  /// counts touching boxes as intersecting.
+  ///
   /// @param other The rect to test.
   /// @return true if the rects overlap.
   constexpr bool intersects(const Rect<T>& other) const {

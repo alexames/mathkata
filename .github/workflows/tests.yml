@@ -10,8 +10,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { name: Linux GCC, os: ubuntu-latest, config: Release, cxx: g++ }
+          - { name: Linux Clang, os: ubuntu-latest, config: Release, cxx: clang++ }
+          - { name: Linux ARM, os: ubuntu-24.04-arm, config: Release, cxx: g++ }
+          - { name: macOS ARM, os: macos-latest, config: Release, cxx: clang++ }
+          - { name: Windows, os: windows-latest, config: Release }
+          - { name: Windows Debug, os: windows-latest, config: Debug }
+          - name: Sanitizers
+            os: ubuntu-latest
+            config: Debug
+            cxx: clang++
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=all
 
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -20,13 +32,39 @@ jobs:
         with:
           submodules: false
 
+      # Not every runner image comes with vcpkg.
+      - name: Find vcpkg
+        run: |
+          if [ -z "${VCPKG_INSTALLATION_ROOT}" ]; then
+            git clone https://github.com/microsoft/vcpkg "${RUNNER_TEMP}/vcpkg"
+            "${RUNNER_TEMP}/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+            echo "VCPKG_INSTALLATION_ROOT=${RUNNER_TEMP}/vcpkg" >> "${GITHUB_ENV}"
+          fi
+        shell: bash
+
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="${VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake"
+        env:
+          CXX: ${{ matrix.cxx }}
+          CXXFLAGS: ${{ matrix.flags }}
+        run: |
+          if [ -z "${CXX}" ]; then unset CXX; fi
+          if [ -z "${CXXFLAGS}" ]; then unset CXXFLAGS; fi
+          cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DCMAKE_TOOLCHAIN_FILE="${VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake"
         shell: bash
 
       - name: Build
-        run: cmake --build build --config Release
+        run: cmake --build build --config ${{ matrix.config }} --parallel 4
 
       - name: Run tests
         working-directory: build
-        run: ctest --output-on-failure -C Release
+        run: ctest --output-on-failure -C ${{ matrix.config }} --parallel 4
+
+      # The installed package has to work for a project that knows nothing else.
+      - name: Test the installed package
+        run: |
+          cmake --install build --config ${{ matrix.config }} --prefix "${RUNNER_TEMP}/install"
+          # PWD would be a path of Git Bash on Windows, which CMake cannot read.
+          triplet_dir=$(ls -d build/vcpkg_installed/*/ | grep -v '/vcpkg/$' | head -1)
+          cmake -S unit_tests/package_test -B build-package -DCMAKE_BUILD_TYPE=${{ matrix.config }} "-DCMAKE_PREFIX_PATH=${RUNNER_TEMP}/install;${GITHUB_WORKSPACE}/${triplet_dir}"
+          cmake --build build-package --config ${{ matrix.config }}
+        shell: bash

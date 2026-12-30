@@ -26,3 +26,9 @@
 
 /// @defgroup mathkata_version Version Constants
 /// @brief Macros and variables that describe the library version.
+
+/// @defgroup mathkata_triangle Triangles
+/// @brief Triangle class and functions.
+
+/// @defgroup mathkata_oriented_box Oriented Boxes
+/// @brief OrientedBox class and functions.
