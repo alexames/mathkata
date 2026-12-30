@@ -22,13 +22,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install clang-format-19
-        run: |
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          echo "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-19 main" | sudo tee /etc/apt/sources.list.d/llvm-19.list
-          sudo apt-get update
-          sudo apt-get install -y clang-format-19
-          sudo ln -sf /usr/bin/clang-format-19 /usr/bin/clang-format
+      # apt.llvm.org has no LLVM 19 for the newest Ubuntu release.
+      - name: Install clang-format 19
+        run: pipx install clang-format==19.1.5
 
       - name: Check clang-format version
         run: clang-format --version
