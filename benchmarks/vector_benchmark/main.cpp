@@ -83,7 +83,6 @@ int main(int argc, char** argv) {
   // End vector performance code
   double elapsed = timer.GetElapsedSeconds();
   // Printing the sum keeps the compiler from removing the loops.
-  printf("Took %f seconds (sum %f)\n", elapsed,
-         static_cast<double>(final_sum));
+  printf("Took %f seconds (sum %f)\n", elapsed, static_cast<double>(final_sum));
   return 0;
 }
